@@ -12,6 +12,8 @@ PSQL=(psql -X -q -t -A -v ON_ERROR_STOP=1)
 setup() {
   "${PSQL[@]}" -f tests/db/supabase-mock.sql >/dev/null &&
   "${PSQL[@]}" -f supabase_schema.sql >/dev/null &&
+  # the live database was created before logs.undo_data existed: security.sql must add it back
+  "${PSQL[@]}" -c 'ALTER TABLE logs DROP COLUMN undo_data' >/dev/null &&
   "${PSQL[@]}" -f supabase_security.sql >/dev/null &&
   "${PSQL[@]}" -f supabase_security.sql >/dev/null &&
   "${PSQL[@]}" -f tests/db/seed.sql >/dev/null

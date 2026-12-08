@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS logs (
 );
 
 -- Migration for existing database table:
--- ALTER TABLE logs ADD COLUMN IF NOT EXISTS undo_data jsonb;
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS undo_data jsonb;
 
 -- Enable Realtime for logs table
 SELECT pg_temp.add_to_realtime('logs');

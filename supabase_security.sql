@@ -385,6 +385,8 @@ GRANT  EXECUTE ON FUNCTION public.my_role(), public.list_app_users(), public.set
 --    The page used to send the user's name itself (anyone could write someone else's name) and wrote the
 --    log in a second request after the stock change (a dropped connection left a change with no log).
 ALTER TABLE logs      ADD COLUMN IF NOT EXISTS user_email text;
+-- adjust_stock_v3 writes undo_data; databases created before that column existed lack it
+ALTER TABLE logs      ADD COLUMN IF NOT EXISTS undo_data jsonb;
 ALTER TABLE inventory ADD COLUMN IF NOT EXISTS "_updatedByEmail" text;
 
 -- display name of the signed-in user, as set in their profile (falls back to the start of their email)
