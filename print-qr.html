@@ -69,6 +69,7 @@
       gap: 8px;
       align-items: center;
     }
+    .print-control-panel .action-group { flex-wrap: wrap; }
 
     .btn {
       padding: 8px 16px;
@@ -283,6 +284,33 @@
     .cols-5 .label-line-2 { font-size: 9.5px; }
     .cols-5 .label-line-3 { font-size: 8.5px; }
 
+    /* Large label: fixed 80 x 45 mm, whatever the screen or paper width */
+    .size-large { grid-template-columns: repeat(auto-fill, 80mm); justify-content: center; }
+    .size-large .label-card {
+      box-sizing: border-box;
+      width: 80mm;
+      height: 45mm;
+      padding: 3mm;
+      gap: 3mm;
+      overflow: hidden;
+    }
+    .size-large .label-qr img {
+      width: 30mm !important;
+      height: 30mm !important;
+    }
+    .size-large .label-details { gap: 1.5mm; }
+    .size-large .label-line-1 { font-size: 5.5mm; }
+    .size-large .label-line-2,
+    .size-large .label-line-3 {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.35;
+    }
+    .size-large .label-line-2 { font-size: 4mm; -webkit-line-clamp: 3; }
+    .size-large .label-line-3 { font-size: 3.6mm; -webkit-line-clamp: 2; }
+
     /* Selection summary ribbon */
     .selection-banner {
       background: var(--agc-blue);
@@ -321,6 +349,12 @@
       .labels-grid {
         gap: 2mm !important;
         background: transparent !important;
+      }
+
+      /* 2 x 6 large labels per A4 page: 6 x 45mm + 5 x 1mm = 275mm of the 277mm printable height */
+      .labels-grid.size-large {
+        grid-template-columns: repeat(2, 80mm);
+        gap: 1mm 2mm !important;
       }
 
       .label-card {
@@ -408,9 +442,16 @@
       </div>
 
       <div class="action-group">
-        <!-- Columns Selector -->
-        <span style="font-size: 13px; font-weight: 500; color: var(--text2);">จัดคอลัมน์:</span>
-        <div class="segment-control">
+        <!-- Label Size Selector -->
+        <span style="font-size: 13px; font-weight: 500; color: var(--text2);">ขนาดป้าย:</span>
+        <div class="segment-control" id="sizeControl">
+          <button class="segment-btn active" onclick="setLabelSize('small', this)">Small</button>
+          <button class="segment-btn" onclick="setLabelSize('large', this)" title="กว้าง 80 x สูง 45 mm">Large (80×45 mm)</button>
+        </div>
+
+        <!-- Columns Selector (small labels only: the large size is fixed) -->
+        <span class="cols-option" style="font-size: 13px; font-weight: 500; color: var(--text2);">จัดคอลัมน์:</span>
+        <div class="segment-control cols-option" id="colsControl">
           <button class="segment-btn active" onclick="setColumns(3, this)">3 Col</button>
           <button class="segment-btn" onclick="setColumns(4, this)">4 Col</button>
           <button class="segment-btn" onclick="setColumns(5, this)">5 Col</button>
@@ -444,6 +485,7 @@
     let items = [];
     let selectedIds = new Set();
     let currentCols = 3;
+    let labelSize = 'small';   // 'small' follows the column count, 'large' is always 80 x 45 mm
 
     // Truncate string helper to exact limit
     function escapeHtml(v) {
@@ -572,11 +614,11 @@
         if (!line2Text) {
           line2Text = desc || '—';
         }
-        line2Text = truncateText(line2Text, 30);
+        if (labelSize === 'small') line2Text = truncateText(line2Text, 30);   // large wraps onto more lines instead
 
         // Line 3: Location / Position (Truncated to exactly 30 characters)
         let line3Text = [location, position].filter(Boolean).join(' / ');
-        line3Text = truncateText(line3Text, 30);
+        if (labelSize === 'small') line3Text = truncateText(line3Text, 30);
 
         card.className = `label-card ${selectedIds.has(id) ? 'selected' : ''}`;
         card.dataset.id = id;
@@ -596,7 +638,8 @@
         // Generate QR code inside this card
         setTimeout(() => {
           let qrSize = 64;
-          if (currentCols === 4) qrSize = 54;
+          if (labelSize === 'large') qrSize = 252;   // drawn big, shown at 30mm, so it prints sharp
+          else if (currentCols === 4) qrSize = 54;
           else if (currentCols === 5) qrSize = 44;
 
           if (!item['Part ID'] || !card.isConnected) return;   // nothing to encode / the list was re-rendered meanwhile
@@ -647,20 +690,22 @@
       summary.textContent = `เลือกพิมพ์ ${selectedIds.size} / ${filtered.length} รายการ${hidden > 0 ? ` · ${hidden} รายการที่เลือกถูกตัวกรองซ่อนอยู่ (จะไม่ถูกพิมพ์)` : ''} (กรองเฉพาะชิ้นงานที่มี Position จากทั้งหมด ${items.length} รายการ)`;
     }
 
-    // Columns change handler
+    // Apply the chosen size / columns, then re-render so the QR codes are drawn at the matching size
+    function applyLabelLayout(el) {
+      document.getElementById('labelsGrid').className = `labels-grid ${labelSize === 'large' ? 'size-large' : `cols-${currentCols}`}`;
+      document.querySelectorAll('.cols-option').forEach(n => { n.style.display = labelSize === 'large' ? 'none' : ''; });
+      el.parentElement.querySelectorAll('.segment-btn').forEach(btn => btn.classList.toggle('active', btn === el));
+      renderLabels();
+    }
+
+    window.setLabelSize = function(size, el) {
+      labelSize = size;
+      applyLabelLayout(el);
+    };
+
     window.setColumns = function(cols, el) {
       currentCols = cols;
-      const grid = document.getElementById('labelsGrid');
-      
-      // Update Grid Class
-      grid.className = `labels-grid cols-${cols}`;
-      
-      // Update Segment Control active class
-      document.querySelectorAll('.segment-btn').forEach(btn => btn.classList.remove('active'));
-      el.classList.add('active');
-
-      // Re-render labels so QR Code size recalculates and fits column size
-      renderLabels();
+      applyLabelLayout(el);
     };
 
     // Filters wrapper
