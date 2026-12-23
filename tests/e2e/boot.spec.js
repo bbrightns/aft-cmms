@@ -88,6 +88,7 @@ test('print-qr draws QR codes with the vendored library', async ({ page, context
   await h.mockBackend(context, { who: 'guest' });
   await page.goto('/print-qr.html');
   await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 15_000 });
+  await page.click('#sizeChooser [data-size=small]');   // the label size is asked before anything is drawn
   await expect(page.locator('.label-qr canvas, .label-qr img').first()).toBeAttached();
   expect(errors).toEqual([]);
 });
