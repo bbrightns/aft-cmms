@@ -11,6 +11,7 @@ test('print QR: word search and multi-plant filter', async ({ page, context }) =
     { id: 't3', 'Part ID': 'SPFL-C-0001', Brand: 'OMRON', Model: 'LY4N', Description: 'Relay', Position: 'Z1-01-03', Plant: 'RFG' },
   ] });
   await page.goto('/print-qr.html');
+  await page.click('#sizeChooser [data-size=small]');
   await expect(page.locator('.label-card')).toHaveCount(3, { timeout: 15000 });
   await page.fill('#searchInput', 'tend safety');
   await expect(page.locator('.label-card')).toHaveCount(1);
@@ -34,10 +35,18 @@ test('print QR: small / large (80 x 45 mm) label size', async ({ page, context }
   await h.mockBackend(context, { role: 'staff', rows });
   await page.goto('/print-qr.html');
   const cards = page.locator('.label-card');
-  await expect(cards).toHaveCount(13, { timeout: 15000 });
+
+  // the size is asked first: nothing is generated and no other control shows until it is picked
+  await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 15000 });
+  await expect(page.locator('#sizeChooser')).toBeVisible();
+  await expect(page.locator('.print-control-panel')).toBeHidden();
+  await expect(cards).toHaveCount(0);
+  await page.click('#sizeChooser [data-size=small]');
+  await expect(page.locator('#sizeChooser')).toBeHidden();
+  await expect(cards).toHaveCount(13);
   await cards.first().click();
 
-  // small is the default and still cuts the name at 30 characters
+  // small still cuts the name at 30 characters
   await expect(page.locator('#labelsGrid')).toHaveClass('labels-grid cols-3');
   await expect(page.locator('.label-line-2').first()).toHaveText(/\.\.\.$/);
 

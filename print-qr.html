@@ -311,6 +311,37 @@
     .size-large .label-line-2 { font-size: 4mm; -webkit-line-clamp: 3; }
     .size-large .label-line-3 { font-size: 3.6mm; -webkit-line-clamp: 2; }
 
+    /* First step: pick the label size. No label is drawn, and no other control shows, until then */
+    .size-chooser { display: none; }
+    .choosing-size .size-chooser { display: block; max-width: 640px; margin: 24px auto; text-align: center; }
+    .choosing-size .selection-banner,
+    .choosing-size .info-alert,
+    .choosing-size .print-control-panel,
+    .choosing-size .labels-grid { display: none !important; }
+    .size-chooser h1 { font-size: 18px; color: var(--text); margin: 0 0 16px; }
+    .size-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .size-option {
+      background: var(--surface);
+      border: 1.5px solid var(--border2);
+      border-radius: 8px;
+      padding: 16px;
+      font-family: var(--sans);
+      font-size: 13px;
+      color: var(--text2);
+      cursor: pointer;
+    }
+    .size-option:hover, .size-option:focus-visible { border-color: var(--agc-blue); background: #eff6ff; }
+    .size-option strong { display: block; font-size: 16px; color: var(--agc-blue); margin-bottom: 2px; }
+    .size-preview { height: 110px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+    /* both outlines use the same scale (2.4px per mm), so the difference in size is visible */
+    .size-shape { display: flex; align-items: center; gap: 7px; padding: 7px; box-sizing: border-box; background: white; border: 1px solid var(--border2); border-radius: 4px; }
+    .size-shape svg { flex-shrink: 0; color: black; }
+    .size-shape span { flex: 1; height: 45%; border-top: 4px solid var(--text2); border-bottom: 3px solid var(--border2); }
+    .size-shape.small { width: 149px; height: 53px; }
+    .size-shape.small svg { width: 40px; height: 40px; }
+    .size-shape.large { width: 192px; height: 108px; }
+    .size-shape.large svg { width: 72px; height: 72px; }
+
     /* Selection summary ribbon */
     .selection-banner {
       background: var(--agc-blue);
@@ -380,7 +411,7 @@
     }
   </style>
 </head>
-<body>
+<body class="choosing-size">
 
   <!-- App Header - Mirrored perfectly from store.html -->
   <header class="header">
@@ -445,16 +476,16 @@
         <!-- Label Size Selector -->
         <span style="font-size: 13px; font-weight: 500; color: var(--text2);">ขนาดป้าย:</span>
         <div class="segment-control" id="sizeControl">
-          <button class="segment-btn active" onclick="setLabelSize('small', this)">Small</button>
-          <button class="segment-btn" onclick="setLabelSize('large', this)" title="กว้าง 80 x สูง 45 mm">Large (80×45 mm)</button>
+          <button class="segment-btn" data-size="small" onclick="setLabelSize('small')">Small</button>
+          <button class="segment-btn" data-size="large" onclick="setLabelSize('large')" title="กว้าง 80 x สูง 45 mm">Large (80×45 mm)</button>
         </div>
 
         <!-- Columns Selector (small labels only: the large size is fixed) -->
         <span class="cols-option" style="font-size: 13px; font-weight: 500; color: var(--text2);">จัดคอลัมน์:</span>
         <div class="segment-control cols-option" id="colsControl">
-          <button class="segment-btn active" onclick="setColumns(3, this)">3 Col</button>
-          <button class="segment-btn" onclick="setColumns(4, this)">4 Col</button>
-          <button class="segment-btn" onclick="setColumns(5, this)">5 Col</button>
+          <button class="segment-btn active" data-cols="3" onclick="setColumns(3)">3 Col</button>
+          <button class="segment-btn" data-cols="4" onclick="setColumns(4)">4 Col</button>
+          <button class="segment-btn" data-cols="5" onclick="setColumns(5)">5 Col</button>
         </div>
 
         <button class="btn btn-primary" onclick="triggerPrint()">
@@ -466,6 +497,19 @@
 
   <!-- Labels Area -->
   <div class="labels-wrapper">
+    <div class="size-chooser" id="sizeChooser">
+      <h1>เลือกขนาดป้ายที่ต้องการพิมพ์</h1>
+      <div class="size-options">
+        <button type="button" class="size-option" data-size="small" onclick="setLabelSize('small')">
+          <div class="size-preview"><div class="size-shape small"><i data-lucide="qr-code"></i><span></span></div></div>
+          <strong>Small</strong>ขนาดเดิม เลือกได้ 3 / 4 / 5 คอลัมน์
+        </button>
+        <button type="button" class="size-option" data-size="large" onclick="setLabelSize('large')">
+          <div class="size-preview"><div class="size-shape large"><i data-lucide="qr-code"></i><span></span></div></div>
+          <strong>Large</strong>กว้าง 80 × สูง 45 mm, 12 ป้ายต่อ A4
+        </button>
+      </div>
+    </div>
     <div class="labels-grid cols-3" id="labelsGrid">
       <!-- Generated dynamically -->
     </div>
@@ -485,7 +529,7 @@
     let items = [];
     let selectedIds = new Set();
     let currentCols = 3;
-    let labelSize = 'small';   // 'small' follows the column count, 'large' is always 80 x 45 mm
+    let labelSize = null;   // null until the user picks one; 'small' follows the column count, 'large' is always 80 x 45 mm
 
     // Truncate string helper to exact limit
     function escapeHtml(v) {
@@ -589,6 +633,7 @@
 
     // Render rectangular label cards
     function renderLabels() {
+      if (!labelSize) return;   // the size chooser is showing
       const grid = document.getElementById('labelsGrid');
       grid.innerHTML = '';
 
@@ -691,21 +736,23 @@
     }
 
     // Apply the chosen size / columns, then re-render so the QR codes are drawn at the matching size
-    function applyLabelLayout(el) {
+    function applyLabelLayout() {
+      document.body.classList.remove('choosing-size');
       document.getElementById('labelsGrid').className = `labels-grid ${labelSize === 'large' ? 'size-large' : `cols-${currentCols}`}`;
       document.querySelectorAll('.cols-option').forEach(n => { n.style.display = labelSize === 'large' ? 'none' : ''; });
-      el.parentElement.querySelectorAll('.segment-btn').forEach(btn => btn.classList.toggle('active', btn === el));
+      document.querySelectorAll('#sizeControl .segment-btn').forEach(b => b.classList.toggle('active', b.dataset.size === labelSize));
+      document.querySelectorAll('#colsControl .segment-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.cols) === currentCols));
       renderLabels();
     }
 
-    window.setLabelSize = function(size, el) {
+    window.setLabelSize = function(size) {
       labelSize = size;
-      applyLabelLayout(el);
+      applyLabelLayout();
     };
 
-    window.setColumns = function(cols, el) {
+    window.setColumns = function(cols) {
       currentCols = cols;
-      applyLabelLayout(el);
+      applyLabelLayout();
     };
 
     // Filters wrapper
