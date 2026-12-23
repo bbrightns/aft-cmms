@@ -354,6 +354,14 @@
       font-weight: 500;
     }
 
+    /* Phone / tablet preview: small labels wrap to the screen instead of running off its right edge.
+       Screen only: the printed sheet keeps the chosen 3 / 4 / 5 columns. */
+    @media screen and (max-width: 900px) {
+      .cols-3, .cols-4, .cols-5 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+      .label-card { min-width: 0; }
+      .print-control-panel { position: static; }   /* too tall to stay pinned on a phone */
+    }
+
     /* PRINT STYLES */
     @media print {
       body {

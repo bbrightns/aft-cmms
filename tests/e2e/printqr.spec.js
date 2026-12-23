@@ -50,7 +50,12 @@ test('print QR: small / large (80 x 45 mm) label size', async ({ page, context }
   await expect(page.locator('#labelsGrid')).toHaveClass('labels-grid cols-3');
   await expect(page.locator('.label-line-2').first()).toHaveText(/\.\.\.$/);
 
+  // the preview never runs off the side of the screen
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
   await page.click('#sizeControl >> text=Large');
+  expect(await overflow()).toBeLessThanOrEqual(0);
   await expect(page.locator('#colsControl')).toBeHidden();
   await expect(page.locator('.label-line-2').first()).toHaveText(longModel);
   await expect(cards.first()).toHaveClass(/selected/);   // the selection survives the switch
