@@ -67,7 +67,8 @@ test('PR import: PR Listing report .xlsx is mapped by column name and merged', a
   await page.click('#importConfirmBtn');
   await expect(page.locator('#txOverlay')).toContainText('Import complete');
   expect(writes).toHaveLength(1);
-  expect(writes[0].url).toContain('on_conflict');
+  // the real API reads an unquoted name only up to the dot and fails with: column "PR No" does not exist
+  expect(new URL(writes[0].url).searchParams.get('on_conflict')).toBe('"PR No."');
   const [a, b] = writes[0].rows;
   expect(a).toMatchObject({ 'PR No.': '3001', 'PO No.': '4501', 'PR Title': 'UT-PUMP <A&B>', Creator: 'Som Chai', 'PR_Vendor': 'PR VENDOR', 'PO_Vendor': 'PO VENDOR',
     Status: 'Ordered', 'Deliv. Status': 'Undelivered', 'PR Amount': 1234.5, 'PO Amount': 1200, 'Currency Key': 'THB', 'Budget code': 'A01', 'Post Date': '10-9-2026',
