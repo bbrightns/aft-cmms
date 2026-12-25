@@ -2694,7 +2694,7 @@ window.confirmImport = async () => {
         have.add(s); noKey.push(r);
       });
       for (const chunk of chunkBatch([...byNo.values()], 400)) {
-        const { error } = await supabase.from(PR_COL).upsert(chunk, { onConflict: 'PR No.' });
+        const { error } = await supabase.from(PR_COL).upsert(chunk, { onConflict: '"PR No."' });   // quoted: without quotes the API stops at the dot and looks for a column "PR No"
         if (error) throw error;
       }
       for (const chunk of chunkBatch(noKey, 400)) {
