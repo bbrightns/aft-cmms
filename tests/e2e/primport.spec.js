@@ -115,3 +115,25 @@ test('PR dashboard: "All time" shows every month when the data spans more than 3
   await expect(page.locator('.trend-col')).toHaveCount(37);
   expect(await page.locator('.trend-col').evaluateAll((c) => c.reduce((n, x) => n + Number(x.dataset.sum), 0))).toBe(150);
 });
+
+test('PR data typed by hand: section spellings, a bad currency and Turndown are cleaned on load and on import', async ({ page, context }) => {
+  const row = (id, title, section, extra) => ({ id, 'PR No.': id, 'PR Title': title, Section: section, 'Post Date': '12-20-2025', 'PR Amount': 100, Status: 'Ordered', 'Currency Key': 'THB', ...extra });
+  await h.mockBackend(context, { role: 'admin', prs: [
+    row('1', 'X', 'mech'), row('2', 'X', 'MeCH'), row('3', 'RM-BELT', 'RAw Material'), row('4', 'X', 'RawMat'),
+    row('5', 'MR-SERVICE', 'TH1-813-451-002'), row('6', 'PM YEARLY CHECK', 'TH1-802-501-902'), row('7', 'X', ''),
+    row('8', 'X', 'MECH', { 'Currency Key': 'w' }), row('9', 'X', 'MECH', { Status: 'Turndown', 'PR Amount': 5000 }),
+  ] });
+  const writes = [];
+  page.on('request', (r) => { if (r.url().includes('/rest/v1/pr_records') && r.method() === 'POST') writes.push(...r.postDataJSON()); });
+  await page.goto('/pr.html');
+  await expect(page.locator('#quickFilterChips')).toContainText('Rejected1', { timeout: 15000 });
+  await page.evaluate(() => { switchTab('dash'); setDash('period', 'all'); });
+  expect(await page.locator('#dSection option').evaluateAll((o) => o.map((x) => x.value))).toEqual(['', '—', 'MECH', 'Mirror', 'RawMat', 'TH1-802-501-902']);
+  await expect(page.locator('#dashKpis')).toContainText('800');   // 8 PRs: "w" counted as THB, Turndown left out
+  await expect(page.locator('#dashNote')).not.toContainText('left out');
+  await page.evaluate(() => openImportModal());
+  await pick(page, 'x.csv', Buffer.from('PR No.,PR Title,Section,Currency Key\n10,CT-FAN,CUTting,w\n'));
+  await page.click('#importConfirmBtn');
+  await expect(page.locator('#txOverlay')).toContainText('Import complete');
+  expect(writes[0]).toMatchObject({ Section: 'Cutting', 'Currency Key': 'THB' });
+});
