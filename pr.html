@@ -978,13 +978,25 @@ function toRow(rec){
   return row;
 }
 
-/* Section and currency are typed by hand in purchasing's report, so one section arrives under several spellings.
+/* Section, requester and currency are typed by hand in purchasing's report, so one section or person arrives under several spellings.
    Cleaned when PRs are loaded and when a file is imported, so rows saved before this rule are grouped right too. */
 const PR_SECTIONS = ['Electrical','Mechanical','Power','RawMat','Melting','Drawing','ORC','Cutting','Delivery','Mirror','RFG','QA','Admin','MECH','EHO','Safety'];
 const SECTION_BY_KEY = { 'raw material': 'RawMat', ...Object.fromEntries(PR_SECTIONS.map(s => [s.toLowerCase(), s])) };
 // the title starts with the section's short code, e.g. "MT-REPAIR BURNER"
 const SECTION_BY_TITLE = { UT: 'Power', RM: 'RawMat', MT: 'Melting', DW: 'Drawing', CT: 'Cutting', DEL: 'Delivery', MR: 'Mirror', MIR: 'Mirror', RFG: 'RFG', MECH: 'MECH', ADMIN: 'Admin', SAFETY: 'Safety' };
+// misspelt or shortened requester names seen in the 2024-2026 reports
+const PERSON_FIX = {
+  'Natchapol Sagunrungklad': 'Natchapol Sagunrungkla', 'Worapol Boonkuat': 'Worapol Boonkua',
+  'Surapong Tawatchaipaisar': 'Surapong Tawatchaipaisarn', 'Wisawakorn': 'Wisawakorn Niamsang',
+};
+function cleanPerson(v){
+  // some arrive as a mail contact: "Name/AFT/Dept <name@...>"
+  let n = String(v ?? '').split(/[/<]/)[0].trim().replace(/\s+/g, ' ');
+  if (n === n.toUpperCase()) n = n.toLowerCase().replace(/(^|[ .-])[a-z]/g, c => c.toUpperCase());
+  return PERSON_FIX[n] || n;
+}
 function cleanPR(r){
+  if (r['Creator']) r['Creator'] = cleanPerson(r['Creator']) || r['Creator'];
   const sec = String(r['Section'] ?? '').trim().replace(/\s+/g, ' ');
   // not a section name (a typo, or a material number): go by the title; if that does not tell, keep what was typed
   if (sec) r['Section'] = SECTION_BY_KEY[sec.toLowerCase()] || SECTION_BY_TITLE[String(r['PR Title'] || '').split('-')[0].trim().toUpperCase()] || sec;

@@ -162,3 +162,15 @@ test('PR import: drop a file on the dialog', async ({ page, context }) => {
   await expect(page.locator('#importConfirmBtn')).toBeEnabled();
   expect(errors).toEqual([]);
 });
+
+test('PR dashboard: one requester typed in several ways is one person', async ({ page, context }) => {
+  const names = ['Songrit    Chuenjai', 'SONGRIT CHUENJAI', 'Songrit Chuenjai/AFT/Power <s@x.com>', 'Worapol Boonkuat', 'Worapol Boonkua', 'Preecha Sangwarawijit', 'Nichapa Sangwaravijit', 'สมชาย ใจดี'];
+  await h.mockBackend(context, { role: 'admin', prs: names.map((n, i) => ({ id: `n${i}`, 'PR No.': String(i + 1), Creator: n, 'Post Date': '12-20-2025', 'PR Amount': 1, Status: 'Ordered' })) });
+  await page.goto('/pr.html');
+  await expect(page.locator('#quickFilterChips')).toContainText('All8', { timeout: 15000 });
+  await page.evaluate(() => { switchTab('dash'); setDash('period', 'all'); });
+  const listed = await page.locator('#dPerson option').evaluateAll((o) => o.map((x) => x.value).filter(Boolean));
+  expect(listed.sort()).toEqual(['Nichapa Sangwaravijit', 'Preecha Sangwarawijit', 'Songrit Chuenjai', 'Worapol Boonkua', 'สมชาย ใจดี'].sort());
+  await page.evaluate(() => pickPerson('Songrit Chuenjai'));
+  await expect(page.locator('#dashNote')).toContainText('3 PRs in view');
+});
