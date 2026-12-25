@@ -276,7 +276,8 @@ button.badge { border: none; font: inherit; font-family: var(--mono); font-size:
 
 /* Import */
 .upload-zone { border: 2px dashed var(--border2); border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; background: var(--surface2); transition: all 0.15s; }
-.upload-zone:hover { border-color: var(--agc-blue); background: #f0f2fa; }
+.upload-zone:hover, .upload-zone.dragging { border-color: var(--agc-blue); background: #f0f2fa; }
+.upload-zone.dragging { border-style: solid; }
 .upload-zone [data-lucide] { width: 30px; height: 30px; color: var(--agc-blue); }
 .upload-zone p { font-size: 13px; color: var(--text2); margin-top: 6px; }
 .upload-zone .file-name { font-family: var(--mono); font-size: 12px; color: var(--agc-blue); font-weight: 700; }
@@ -879,9 +880,9 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
       <button class="close-btn" onclick="closeImportModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
-      <div class="upload-zone" onclick="document.getElementById('csvInput').click()">
+      <div class="upload-zone" id="importZone" onclick="document.getElementById('csvInput').click()">
         <i data-lucide="upload-cloud"></i>
-        <p><strong>Choose a PR Listing report or CSV file</strong></p>
+        <p><strong>Drop a PR Listing report or CSV file here, or click to choose</strong></p>
         <p class="file-name" id="csvFileName">.xlsx from purchasing, or .csv with the same columns as Export</p>
         <input type="file" id="csvInput" accept=".xlsx,.csv" style="display:none" onchange="onCSVPicked(event)">
       </div>
@@ -2490,8 +2491,23 @@ window.onImportModeChange = () => {
   $('replaceConfirm').classList.toggle('show', mode === 'replace');
   $('importConfirmBtn').disabled = !csvParsed || !csvParsed.length || (mode === 'replace' && $('replaceConfirmInput').value.trim() !== 'REPLACE');
 };
-window.onCSVPicked = async (ev) => {
-  const f = ev.target.files[0]; if (!f) return;
+window.onCSVPicked = (ev) => {
+  const f = ev.target.files[0];
+  if (f) readImportFile(f).finally(() => { ev.target.value = ''; });   // so the same file can be picked again after it was edited
+};
+// The whole dialog takes the drop: a file that lands beside the dashed box would otherwise make the browser leave the page.
+(() => {
+  const modal = $('importModal'), mark = on => $('importZone').classList.toggle('dragging', on);
+  modal.addEventListener('dragover', e => { e.preventDefault(); mark(true); });
+  modal.addEventListener('dragleave', e => { if (!modal.contains(e.relatedTarget)) mark(false); });
+  modal.addEventListener('drop', e => {
+    e.preventDefault(); mark(false);
+    const files = e.dataTransfer.files;
+    if (files.length > 1) { toast('Drop one file at a time', 'warn'); return; }
+    if (files[0]) readImportFile(files[0]);
+  });
+})();
+async function readImportFile(f){
   csvParsed = null; $('importPreview').classList.add('hidden'); onImportModeChange();   // never leave the previous file armed
   $('csvFileName').textContent = `Reading ${f.name}…`;
   try {
@@ -2505,9 +2521,8 @@ window.onCSVPicked = async (ev) => {
     $('csvFileName').textContent = f.name;
     $('importPreview').classList.remove('hidden');
   } catch(err){ $('csvFileName').textContent = f.name; toast('Could not read the file: ' + err.message, 'error'); }
-  ev.target.value = '';   // so the same file can be picked again after it was edited
   onImportModeChange();
-};
+}
 
 function parseCSVGrid(text){
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);

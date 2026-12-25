@@ -138,3 +138,27 @@ test('PR data typed by hand: section spellings, a bad currency and Turndown are 
   await expect(page.locator('#txOverlay')).toContainText('Import complete');
   expect(writes[0]).toMatchObject({ Section: 'Cutting', 'Currency Key': 'THB' });
 });
+
+test('PR import: drop a file on the dialog', async ({ page, context }) => {
+  const errors = h.watchErrors(page);
+  await openImport(page, context);
+  const drop = (selector, names) => page.evaluate(([sel, list]) => {
+    const dt = new DataTransfer();
+    list.forEach((n) => dt.items.add(new File(['PR No.,PR Title\n3003,FAN\n'], n)));
+    const el = document.querySelector(sel);
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt });
+    el.dispatchEvent(over);
+    const marked = document.getElementById('importZone').classList.contains('dragging');
+    el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return { marked, taken: over.defaultPrevented };
+  }, [selector, names]);
+  await drop('#importZone', ['a.csv', 'b.csv']);
+  await expect(page.locator('#toastContainer')).toContainText('one file at a time');
+  await expect(page.locator('#importConfirmBtn')).toBeDisabled();
+  // beside the box counts too
+  expect(await drop('#importTitle', ['a.csv'])).toEqual({ marked: true, taken: true });
+  await expect(page.locator('#importPreview')).toContainText('1 rows found (1 new');
+  await expect(page.locator('#importZone')).not.toHaveClass(/dragging/);
+  await expect(page.locator('#importConfirmBtn')).toBeEnabled();
+  expect(errors).toEqual([]);
+});
