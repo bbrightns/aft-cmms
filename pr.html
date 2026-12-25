@@ -587,7 +587,7 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
   <div class="col-picker" id="colPicker" role="dialog" aria-label="Choose visible columns" hidden></div>
 
   <div id="tabList">
-    <div class="table-wrap">
+    <div class="table-wrap" id="prTableWrap">
       <table id="prTable">
         <thead>
           <tr>
@@ -1025,7 +1025,14 @@ const isClerkTodo = r => r['Approval'] === 'approved' && !hasPRNo(r);
 const DEVICE_ID = 'pr_dev_' + Math.random().toString(36).slice(2,8);
 
 const $ = id => document.getElementById(id);
-function refreshIcons(){ if (window.lucide) lucide.createIcons(); }
+// createIcons() also rebuilds every icon already drawn, because the drawn <svg> keeps data-lucide (the CSS needs it there).
+// So only the new <i> placeholders are marked and drawn.
+function refreshIcons(){
+  if (!window.lucide) return;
+  document.querySelectorAll('i[data-lucide]').forEach(el => el.setAttribute('data-new-icon', el.dataset.lucide));
+  lucide.createIcons({ nameAttr: 'data-new-icon' });
+  document.querySelectorAll('svg[data-new-icon]').forEach(el => el.removeAttribute('data-new-icon'));
+}
 function setSync(state){
   const dot = $('syncDot'), txt = $('syncText');
   dot.className = 'sync-dot' + (state==='syncing' ? ' syncing' : state==='error' ? ' error' : '');
@@ -1243,8 +1250,16 @@ function detectDateOrder(){
     if (+m[1] > 12) dmy++; else if (+m[2] > 12) mdy++;
   });
   dateMDY = mdy > dmy;
+  dateMsCache.clear();   // the same text may now mean another day
 }
+// sorting and the dashboard read the same few hundred dates tens of thousands of times: parse each text once
+const dateMsCache = new Map();
 function parseDateToMs(v){
+  let ms = dateMsCache.get(v);
+  if (ms === undefined) { ms = readDateMs(v); dateMsCache.set(v, ms); }
+  return ms;
+}
+function readDateMs(v){
   if (v == null || v === '') return 0;
   const n = Number(v);
   if (!isNaN(n) && n > 40000) return Math.round((n - 25569) * 86400000);
@@ -1291,17 +1306,25 @@ function loadCache(){
   try { const raw = localStorage.getItem(LS_CACHE); if (raw) { prRecords = JSON.parse(raw); detectDateOrder(); refreshCurrencyOptions(); return true; } } catch(e){}
   return false;
 }
-function saveCache(){ try { localStorage.setItem(LS_CACHE, JSON.stringify(prRecords)); } catch(e){} }
+function saveCache(){
+  try { localStorage.setItem(LS_CACHE, JSON.stringify(prRecords)); }
+  catch(e){ try { localStorage.removeItem(LS_CACHE); } catch(_){} }   // storage full: no cache is better than an old one shown as current
+}
 
 async function loadFromSupabase(){
   setSync('syncing');
   try {
+    // the API gives at most 1000 rows per request: ask for 5 pages at a time instead of waiting for each one
     const all = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from(PR_COL).select('*').order('id').range(from, from + 999);
-      if (error) throw error;
-      all.push(...data);
-      if (data.length < 1000) break;
+    for (let from = 0, more = true; more; from += 5000) {
+      const pages = await Promise.all([0, 1000, 2000, 3000, 4000].map(n =>
+        supabase.from(PR_COL).select('*').order('id').range(from + n, from + n + 999)));
+      for (const { data, error } of pages) {
+        if (error) throw error;
+        all.push(...data);
+        more = data.length === 1000;
+        if (!more) break;   // the last page
+      }
     }
     prRecords = all.map(({ id, ...rest }) => cleanPR({ _id: id, ...rest }));
     detectDateOrder(); refreshCurrencyOptions();
@@ -1398,6 +1421,7 @@ window.setChip = (group, key) => {
 };
 
 /* ===== FILTER + SORT ===== */
+const textOrder = new Intl.Collator('en', { numeric: true });   // same order as localeCompare, much faster over thousands of rows
 function cmp(a, b){
   if (sortCol === 'PR Amount') return (Number(a || 0) - Number(b || 0));
   if (sortCol === 'Post Date') return parseDateToMs(a) - parseDateToMs(b);
@@ -1405,7 +1429,7 @@ function cmp(a, b){
     const na = Number(a), nb = Number(b);
     if (a !== '' && b !== '' && a != null && b != null && !isNaN(na) && !isNaN(nb)) return na - nb;
   }
-  return String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
+  return textOrder.compare(String(a || ''), String(b || ''));
 }
 function applyFilters(){
   // a saved chip whose records are all gone (e.g. every request got its PR No.) would show an empty list with no chip to turn off
@@ -1434,7 +1458,11 @@ function applyFilters(){
     th.classList.toggle('sorted', on);
     th.querySelector('.sort-icon').textContent = on ? (sortAsc ? '↑' : '↓') : '↕';
   });
-  renderTable(); renderCards(); renderChips(); renderMeta(); renderApprovalBanner();
+  // another search, chip or sort starts at the top again; a data refresh keeps the rows already scrolled to
+  const view = JSON.stringify([q, statusFilter, delivFilter, sortCol, sortAsc]);
+  if (view !== listView) { listView = view; shownRows = LIST_PAGE; $('prTableWrap').scrollTop = 0; $('prCardList').scrollTop = 0; }
+  if (flashId) shownRows = Math.max(shownRows, filteredRecords.findIndex(r => r._id === flashId) + 1);
+  renderList(); renderChips(); renderMeta(); renderApprovalBanner();
   if (activeTab === 'dash') renderDashboard();
   try { localStorage.setItem(LS_FILTERS, JSON.stringify({ q, statusFilter, delivFilter, sortCol, sortAsc })); } catch(e){}
 }
@@ -1480,11 +1508,13 @@ function emptyHtml(){
 }
 window.resetFilters = () => { statusFilter = 'all'; delivFilter = ''; $('searchInput').value = ''; $('clearBtn').classList.remove('visible'); applyFilters(); };
 
-function renderTable(){
-  const tb = $('prTbody'), empty = $('listEmpty');
-  if (!filteredRecords.length) { tb.innerHTML = ''; empty.innerHTML = emptyHtml(); empty.classList.remove('hidden'); refreshIcons(); return; }
-  empty.classList.add('hidden');
-  tb.innerHTML = filteredRecords.map(r => `
+// Only the first LIST_PAGE rows are drawn, and more are added while scrolling. Only the layout on screen is drawn:
+// the table on a PC, the cards on a phone. Search, sort, totals and export always work on every PR.
+const LIST_PAGE = 100;
+let shownRows = LIST_PAGE;
+let listView = '';
+const phoneLayout = window.matchMedia('(max-width: 767px)');   // same breakpoint as the CSS that swaps table and cards
+const rowHtml = r => `
     <tr class="row-clickable${r._id === flashId ? ' row-new' : ''}" onclick="openDetail('${r._id}')">
       <td>${hasPRNo(r) ? escapeHtml(r['PR No.']) : '<span class="badge badge-warn">Pending</span>'}</td>
       <td data-col="po" class="td-mono">${hasPO(r) ? escapeHtml(r['PO No.']) : '—'}</td>
@@ -1500,14 +1530,8 @@ function renderTable(){
       <td data-col="purchaser" class="td-muted">${escapeHtml(r['Purchaser'] || '—')}</td>
       <td data-col="budget" class="td-mono" title="${escapeHtml(r['Budget code'] || '')}">${escapeHtml(r['Budget code'] || '—')}</td>
       <td data-col="posted" class="td-mono">${fmtDate(r['Post Date'])}</td>
-    </tr>`).join('');
-  refreshIcons();
-}
-
-function renderCards(){
-  const cl = $('prCardList');
-  if (!filteredRecords.length) { cl.innerHTML = `<div class="empty">${emptyHtml()}</div>`; refreshIcons(); return; }
-  cl.innerHTML = filteredRecords.map(r => `
+    </tr>`;
+const cardHtml = r => `
     <div class="inv-card${r._id === flashId ? ' row-new' : ''}" role="button" tabindex="0" onclick="openDetail('${r._id}')" onkeydown="if(event.key==='Enter')openDetail('${r._id}')">
       <div class="inv-card-top">
         <div class="inv-card-head">
@@ -1523,9 +1547,31 @@ function renderCards(){
       ${r['PR_Vendor'] ? `<div class="card-line"><i data-lucide="building-2"></i><span>${escapeHtml(r['PR_Vendor'])}</span></div>` : ''}
       <div class="card-line"><i data-lucide="user"></i><span>${escapeHtml(r['Creator'] || '—')}</span><i data-lucide="calendar" style="margin-left:8px"></i><span>${fmtDate(r['Post Date'])}</span></div>
       <div class="card-badges">${statusCell(r)}${r['Deliv. Status'] ? delivBadge(r['Deliv. Status']) : ''}${r['Work Class'] ? textBadge(r['Work Class'], 'badge-none') : ''}</div>
-    </div>`).join('');
+    </div>`;
+function renderList(){
+  const tb = $('prTbody'), cl = $('prCardList'), empty = $('listEmpty');
+  const rows = filteredRecords.slice(0, shownRows);
+  tb.innerHTML = phoneLayout.matches ? '' : rows.map(rowHtml).join('');
+  cl.innerHTML = !phoneLayout.matches ? '' : rows.length ? rows.map(cardHtml).join('') : `<div class="empty">${emptyHtml()}</div>`;
+  empty.innerHTML = rows.length || phoneLayout.matches ? '' : emptyHtml();
+  empty.classList.toggle('hidden', !!rows.length);
   refreshIcons();
+  requestAnimationFrame(showMoreRows);   // a very tall or zoomed-out window may have room left
 }
+function showMoreRows(){
+  const phone = phoneLayout.matches, box = $(phone ? 'prCardList' : 'prTableWrap');
+  if (shownRows >= filteredRecords.length || !box.clientHeight) return;   // all drawn, or the list is not on screen
+  if (box.scrollTop + box.clientHeight < box.scrollHeight - 1000) return;
+  const next = filteredRecords.slice(shownRows, shownRows + LIST_PAGE);
+  shownRows += LIST_PAGE;
+  $(phone ? 'prCardList' : 'prTbody').insertAdjacentHTML('beforeend', next.map(phone ? cardHtml : rowHtml).join(''));
+  refreshIcons();
+  requestAnimationFrame(showMoreRows);
+}
+$('prTableWrap').addEventListener('scroll', showMoreRows, { passive: true });
+$('prCardList').addEventListener('scroll', showMoreRows, { passive: true });
+window.addEventListener('resize', () => requestAnimationFrame(showMoreRows));   // after a layout swap below has drawn its rows
+phoneLayout.addEventListener('change', renderList);
 
 /* ===== COLUMN PICKER (same behaviour as the Store inventory table; PR No. always stays) ===== */
 const PR_COLS = [
