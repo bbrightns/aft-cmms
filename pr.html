@@ -550,15 +550,16 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
   <div class="loading-text">Loading purchase requests…</div>
 </div>
 
-<!-- Shown instead of the page for Guest mode (no Supabase session): PR data is limited to signed-in accounts -->
+<!-- Shown instead of the page to a guest (no Supabase session) and to an account no Admin has approved yet (Viewer) -->
 <div class="gate hidden" id="guestGate">
   <div class="gate-card">
     <div class="gate-icon"><i data-lucide="lock"></i></div>
-    <h2>Sign-in required</h2>
-    <p>Purchase Requests hold prices and vendor details, so they are only available to signed-in accounts. Guest mode can still use the Store.</p>
+    <h2 id="gateTitle">Sign-in required</h2>
+    <p id="gateText">Purchase Requests hold prices and vendor details. Sign in with Google, then ask an Admin to approve your account. Guest mode can still view the Store.</p>
     <div class="gate-actions">
       <a class="btn btn-ghost" href="store.html"><i data-lucide="home"></i> Back to Store</a>
-      <button class="btn btn-primary" onclick="signInFromGuest()"><i data-lucide="log-in"></i> Sign in</button>
+      <button class="btn btn-primary" id="gateSignIn" onclick="signInFromGuest()"><i data-lucide="log-in"></i> Sign in</button>
+      <button class="btn btn-primary hidden" id="gateRetry" onclick="location.reload()"><i data-lucide="refresh-cw"></i> Check again</button>
     </div>
   </div>
 </div>
@@ -2028,16 +2029,18 @@ window.openAttachment = async (i) => {
 // App role (viewer / staff / admin) from the database, which enforces it (supabase_security.sql).
 // The page mirrors it only so buttons say why straight away instead of failing at the database.
 let myAppRole = 'viewer';
+let roleCheckFailed = false;   // the role could not be read (network): not the same as "not approved"
 const APP_ROLE_LABEL = { viewer: 'Viewer', staff: 'Staff', admin: 'Admin' };
 async function loadMyRole(){
   try {
     const { data, error } = await supabase.rpc('my_role');
     if (error) throw error;
     if (APP_ROLE_LABEL[data]) myAppRole = data;
-  } catch(e){ console.warn('Role unavailable, treating this account as Viewer:', e && e.message); myAppRole = 'viewer'; }
+  } catch(e){ console.warn('Role unavailable, treating this account as Viewer:', e && e.message); myAppRole = 'viewer'; roleCheckFailed = true; }
 }
 const canStaff = () => myAppRole === 'staff' || myAppRole === 'admin';
 const canAdmin = () => myAppRole === 'admin';
+const canReadPR = () => canStaff() || myRoles.size > 0;   // same rule as can_read_pr() in supabase_security.sql
 function prBlocked(need, what){
   if (need === 'admin' ? canAdmin() : canStaff()) return false;
   toast(`Your account is ${APP_ROLE_LABEL[myAppRole]}: ${what} needs ${need === 'admin' ? 'Admin' : 'Staff or Admin'}. Ask an Admin for access.`, 'error');
@@ -2789,17 +2792,30 @@ window.signInFromGuest = () => {
   window.location.href = 'login.html';
 };
 
+// reason: 'guest' | 'approval' | 'unknown'
+function showGate(reason){
+  if (reason === 'approval') {
+    $('gateTitle').textContent = 'Waiting for Admin approval';
+    $('gateText').textContent = `You are signed in as ${userEmail}, but this account cannot open Purchase Requests yet. Ask an Admin to change it from Viewer to Staff in Store > Settings > จัดการผู้ใช้และสิทธิ์.`;
+  } else if (reason === 'unknown') {
+    $('gateTitle').textContent = 'Could not check your access';
+    $('gateText').textContent = 'The server did not answer. Check the network, then try again.';
+  }
+  // PR rows an approved account left on this PC must not stay readable for the next person
+  if (reason !== 'unknown') { try { localStorage.removeItem(LS_CACHE); } catch(e){} }
+  $('gateSignIn').classList.toggle('hidden', reason !== 'guest');
+  $('gateRetry').classList.toggle('hidden', reason === 'guest');
+  $('loadingOverlay').style.display = 'none';
+  document.querySelectorAll('#hdrNew, #hdrImport, #hdrExport, .header-divider, #syncStatus').forEach(el => el.classList.add('hidden'));
+  $('guestGate').classList.remove('hidden'); refreshIcons();
+}
+
 async function init(){
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) {
     // Guest mode has no Supabase session (store keeps only a local flag), and pr_records is limited to
     // signed-in users by RLS. Redirecting to login.html would bounce a guest straight back to the store.
-    if (localStorage.getItem('isGuest') === 'true') {
-      $('loadingOverlay').style.display = 'none';
-      document.querySelectorAll('#hdrNew, #hdrImport, #hdrExport, .header-divider, #syncStatus').forEach(el => el.classList.add('hidden'));
-      $('guestGate').classList.remove('hidden'); refreshIcons();
-      return;
-    }
+    if (localStorage.getItem('isGuest') === 'true') { showGate('guest'); return; }
     window.location.replace('login.html'); return;
   }
   const meta = session.user.user_metadata || {};
@@ -2809,6 +2825,7 @@ async function init(){
 
   await loadRoles();
   await loadMyRole(); applyPrRoleUI();
+  if (!canReadPR()) { showGate(roleCheckFailed ? 'unknown' : 'approval'); return; }
   restoreFilters(); applyColumnVisibility();
   if (loadCache()) { $('loadingOverlay').style.display = 'none'; $('prPage').classList.remove('hidden'); applyFilters(); }
   updateDrafts(); refreshIcons();

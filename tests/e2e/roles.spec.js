@@ -79,7 +79,6 @@ test('admin manages roles in the app', async ({ page, context }) => {
 
 const PR = [{ id: 'p1', 'PR No.': '1001', 'PR Title': 'Bearings', Status: 'Open', Items: [] }];
 const PR_CASES = [
-  { role: 'viewer', create: false, importBtn: false, del: false },
   { role: 'staff', create: true, importBtn: false, del: false },
   { role: 'admin', create: true, importBtn: true, del: true },
 ];
@@ -196,4 +195,39 @@ test('guest login: told once what a guest cannot do; grey buttons and PR explain
   await expect(page.locator('#adjustModal')).toBeHidden();
   expect(await h.noHorizontalScroll(page)).toBe(true);
   expect(errors).toEqual([]);
+});
+
+const PR_GATE_CASES = [
+  { name: 'guest', opts: { who: 'guest' }, title: 'Sign-in required', cacheKept: false },
+  { name: 'a signed-in viewer', opts: { role: 'viewer' }, title: 'Waiting for Admin approval', cacheKept: false },
+  { name: 'an account whose role cannot be read', opts: { role: 'staff', roleFails: true }, title: 'Could not check your access', cacheKept: true },
+];
+for (const c of PR_GATE_CASES) {
+  test(`PR page is closed to ${c.name}`, async ({ page, context }) => {
+    const errors = h.watchErrors(page);
+    await h.mockBackend(context, { ...c.opts, prs: PR });
+    await context.addInitScript((rows) => localStorage.setItem('aft_pr_cache_sb', rows), JSON.stringify(PR));   // left by someone else on this PC
+    let asked = 0;
+    page.on('request', (r) => { if (r.url().includes('/rest/v1/pr_records')) asked += 1; });
+    await page.goto('/pr.html');
+    await expect(page.locator('#gateTitle')).toHaveText(c.title);
+    await expect(page.locator('#prPage')).toBeHidden();
+    await expect(page.locator('#hdrExport')).toBeHidden();
+    await expect(page.locator('body')).not.toContainText('Bearings');
+    expect(asked).toBe(0);
+    expect(await page.evaluate(() => localStorage.getItem('aft_pr_cache_sb') !== null)).toBe(c.cacheKept);
+    await expect(page.locator('#gateSignIn')).toBeVisible({ visible: c.name === 'guest' });
+    await expect(page.locator('#gateRetry')).toBeVisible({ visible: c.name !== 'guest' });
+    if (c.name === 'a signed-in viewer') await expect(page.locator('#gateText')).toContainText('me@gmail.com');
+    expect(await h.noHorizontalScroll(page)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('PR page is open to a PR approver whose app role is viewer', async ({ page, context }) => {
+  await h.mockBackend(context, { role: 'viewer', prs: PR });
+  await context.route('**/rest/v1/approval_roles*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ role: 'approver', email: 'me@gmail.com' }]) }));
+  await page.goto('/pr.html');
+  await expect(page.locator('#prPage')).toBeVisible();
+  await expect(page.locator('#guestGate')).toBeHidden();
 });

@@ -13,7 +13,7 @@ delete item    | delete from inventory returning 1                              
 next part id   | select get_next_part_id()                                                                | denied NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED 2 2
 write log      | insert into logs(type) values('x') returning 1                                           | denied rls rls rls rls rls 1 1
 clear logs     | delete from logs returning 1                                                             | denied 0rows 0rows 0rows 0rows 0rows 0rows 1
-read PRs       | select count(*) from pr_records                                                          | denied 0 0 0 1 1 1 1
+read PRs       | select count(*) from pr_records                                                          | denied 0 0 0 0 1 1 1
 create PR      | insert into pr_records(id) values('p2') returning 1                                      | denied rls rls rls rls rls 1 1
 edit PR        | update pr_records set "PO No."='1' returning 1                                           | denied 0rows 0rows 0rows 0rows 1 1 1
 delete PR      | delete from pr_records returning 1                                                       | denied 0rows 0rows 0rows 0rows 0rows 0rows 1
