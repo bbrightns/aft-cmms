@@ -434,7 +434,7 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
 .kpi { background: var(--surface); border: 1.5px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px; min-width: 0; }
 .kpi-label { font-size: 10px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: 1px; font-family: var(--mono); }
 .kpi-val { font-family: var(--mono); font-size: 24px; font-weight: 700; color: var(--agc-blue); margin-top: 6px; line-height: 1.1; overflow-wrap: anywhere; }
-.kpi-val .unit { font-size: 12px; color: var(--text3); margin-left: 4px; }
+.kpi-val .unit { font-size: 12px; color: var(--text3); margin-left: 4px; white-space: nowrap; }
 .kpi-sub { font-size: 12px; color: var(--text2); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .panel { background: var(--surface); border: 1.5px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 12px; min-width: 0; }
@@ -536,7 +536,7 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
   <div class="header-right">
     <a class="header-back" href="store.html" title="Back to Store"><i data-lucide="home"></i><span class="lbl"> Store</span></a>
     <button class="hbtn" id="hdrNew" onclick="openCreateModal()"><i data-lucide="plus"></i><span>New PR</span></button>
-    <button class="hbtn" id="hdrImport" onclick="openImportModal()" title="Import CSV"><i data-lucide="upload"></i><span class="lbl">Import</span></button>
+    <button class="hbtn" id="hdrImport" onclick="openImportModal()" title="Import PR Listing report (.xlsx) or CSV"><i data-lucide="upload"></i><span class="lbl">Import</span></button>
     <button class="hbtn" id="hdrExport" onclick="exportCSV()" title="Export CSV"><i data-lucide="download"></i><span class="lbl">Export</span></button>
     <div class="header-divider"></div>
     <div class="user-profile-menu" id="userProfileMenu" style="display:none"><i data-lucide="user" style="width:14px;height:14px"></i><span id="userDisplayNameText"></span></div>
@@ -862,7 +862,7 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
         <label for="e_poNo">PO No.</label>
         <input type="text" id="e_poNo" autocomplete="off" placeholder="Leave empty until the PO is issued" style="font-family:var(--mono)" onkeydown="if(event.key==='Enter')saveNumbers()">
       </div>
-      <div class="note">PR No. must be unique. Later CSV imports update this PR by its PR No.</div>
+      <div class="note">PR No. must be unique. Later imports update this PR by its PR No.</div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost hide-mobile" onclick="closeNumbers()">Cancel</button>
@@ -871,22 +871,22 @@ tr.row-new td { animation: rowFlash 2.2s ease-out; }
   </div>
 </div>
 
-<!-- ===== IMPORT CSV ===== -->
+<!-- ===== IMPORT ===== -->
 <div class="modal-overlay" id="importModal" data-form="1">
   <div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="importTitle">
     <div class="modal-header">
-      <div><div class="modal-title" id="importTitle">Import CSV</div><div class="modal-sub">pr_records only — Store data is not touched</div></div>
+      <div><div class="modal-title" id="importTitle">Import PR file</div><div class="modal-sub">pr_records only — Store data is not touched</div></div>
       <button class="close-btn" onclick="closeImportModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <div class="upload-zone" onclick="document.getElementById('csvInput').click()">
         <i data-lucide="upload-cloud"></i>
-        <p><strong>Choose a CSV file</strong></p>
-        <p class="file-name" id="csvFileName">UTF-8 · same columns as Export</p>
-        <input type="file" id="csvInput" accept=".csv" style="display:none" onchange="onCSVPicked(event)">
+        <p><strong>Choose a PR Listing report or CSV file</strong></p>
+        <p class="file-name" id="csvFileName">.xlsx from purchasing, or .csv with the same columns as Export</p>
+        <input type="file" id="csvInput" accept=".xlsx,.csv" style="display:none" onchange="onCSVPicked(event)">
       </div>
       <div id="importPreview" class="hidden" style="display:flex;flex-direction:column;gap:10px">
-        <div class="note"><strong id="previewCount"></strong> rows found. Choose how to import:</div>
+        <div class="note"><strong id="previewCount"></strong> rows found<span id="previewInfo"></span>. Choose how to import:</div>
         <div class="mode-options">
           <label class="mode-option"><input type="radio" name="importMode" value="merge" checked onchange="onImportModeChange()">
             <span>Merge <small>Update rows with the same PR No., add the rest.</small></span></label>
@@ -983,6 +983,7 @@ let currentItems = [];
 let openPRId = null;
 let flashId = null;
 let csvParsed = null;
+let importIsListing = false;   // the picked file is purchasing's PR Listing report, not our own export
 let sortCol = 'Post Date';
 let sortAsc = false;
 let statusFilter = 'all';
@@ -1444,7 +1445,7 @@ window.clearSearch = () => { $('searchInput').value = ''; $('clearBtn').classLis
 
 /* ===== LIST ===== */
 function emptyHtml(){
-  if (!prRecords.length) return `<i data-lucide="inbox"></i><p>No purchase requests yet</p><p class="hint">Create one or import a CSV to get started.</p>
+  if (!prRecords.length) return `<i data-lucide="inbox"></i><p>No purchase requests yet</p><p class="hint">Create one or import a PR file to get started.</p>
     <button class="btn btn-primary" onclick="openCreateModal()"><i data-lucide="plus"></i> New PR</button>`;
   return `<i data-lucide="search-x"></i><p>No PR matches these filters</p><p class="hint">Try another search or clear the chips.</p>
     <button class="btn btn-ghost" onclick="resetFilters()"><i data-lucide="rotate-ccw"></i> Reset filters</button>`;
@@ -1633,7 +1634,7 @@ function renderTrend(rows){
   let start = isFinite(from) ? ym(from) : Math.min(...ms.map(ym));
   let end = isFinite(to) ? ym(to - 1) : Math.max(...ms.map(ym));
   if (dash.period === 'ytd' || dash.period === '12m' || dash.period === '3m') end = Math.max(nowYM, ...ms.map(ym));
-  if (end - start > 35) start = end - 35;      // cap at 36 columns
+  if (end - start > 59) start = end - 59;      // cap at 60 columns (5 years of reports)
   const buckets = new Map();
   for (let k = start; k <= end; k++) buckets.set(k, { sum: 0, count: 0 });
   rows.forEach(r => { const t = parseDateToMs(r['Post Date']); if (!t) return; const b = buckets.get(ym(t)); if (b) { b.sum += amountOf(r); b.count++; } });
@@ -2459,10 +2460,10 @@ window.submitPR = async () => {
 
 /* ===== IMPORT ===== */
 window.openImportModal = () => {
-  if (prBlocked('admin', 'importing CSV')) return;
+  if (prBlocked('admin', 'importing PRs')) return;
   csvParsed = null; $('importPreview').classList.add('hidden');
   $('importConfirmBtn').disabled = true; $('csvInput').value = '';
-  $('csvFileName').textContent = 'UTF-8 · same columns as Export';
+  $('csvFileName').textContent = '.xlsx from purchasing, or .csv with the same columns as Export';
   $('replaceConfirmInput').value = '';
   document.querySelector('input[name=importMode][value=merge]').checked = true;
   onImportModeChange();
@@ -2474,22 +2475,26 @@ window.onImportModeChange = () => {
   $('replaceConfirm').classList.toggle('show', mode === 'replace');
   $('importConfirmBtn').disabled = !csvParsed || !csvParsed.length || (mode === 'replace' && $('replaceConfirmInput').value.trim() !== 'REPLACE');
 };
-window.onCSVPicked = (ev) => {
+window.onCSVPicked = async (ev) => {
   const f = ev.target.files[0]; if (!f) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    try {
-      csvParsed = parseCSV(e.target.result);
-      $('csvFileName').textContent = f.name;
-      $('previewCount').textContent = csvParsed.length.toLocaleString();
-      $('importPreview').classList.remove('hidden');
-      onImportModeChange();
-    } catch(err){ toast('Could not read CSV: ' + err.message, 'error'); }
-  };
-  reader.readAsText(f, 'utf-8');
+  csvParsed = null; $('importPreview').classList.add('hidden'); onImportModeChange();   // never leave the previous file armed
+  $('csvFileName').textContent = `Reading ${f.name}…`;
+  try {
+    const sheets = /\.csv$/i.test(f.name) ? [{ name: '', grid: parseCSVGrid(await f.text()) }] : await readXlsx(await f.arrayBuffer());
+    const res = pickPRSheet(sheets);
+    csvParsed = res.records; importIsListing = res.listing;
+    const known = new Set(prRecords.filter(hasPRNo).map(r => String(r['PR No.']).trim()));
+    const fresh = csvParsed.filter(r => !known.has(r['PR No.'])).length;
+    $('previewCount').textContent = csvParsed.length.toLocaleString();
+    $('previewInfo').textContent = `${res.name ? ` in sheet "${res.name}"` : ''} (${fresh.toLocaleString()} new, ${(csvParsed.length - fresh).toLocaleString()} already here)${res.missing.length ? `. Columns not in this file: ${res.missing.join(', ')}` : ''}`;
+    $('csvFileName').textContent = f.name;
+    $('importPreview').classList.remove('hidden');
+  } catch(err){ $('csvFileName').textContent = f.name; toast('Could not read the file: ' + err.message, 'error'); }
+  ev.target.value = '';   // so the same file can be picked again after it was edited
+  onImportModeChange();
 };
 
-function parseCSV(text){
+function parseCSVGrid(text){
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   const rows = []; let cur = [], field = '', inQ = false;
   for (let i = 0; i < text.length; i++) {
@@ -2498,25 +2503,130 @@ function parseCSV(text){
     else { if (c === '"') inQ = true; else if (c === ',') { cur.push(field); field = ''; } else if (c === '\n') { cur.push(field); rows.push(cur); cur = []; field = ''; } else if (c === '\r') {} else field += c; }
   }
   if (field || cur.length) { cur.push(field); rows.push(cur); }
-  if (!rows.length) return [];
-  const headers = rows[0].map(h => h.trim());
+  return rows;
+}
+
+/* .xlsx = a zip of XML files; the browser can unzip and parse both itself, so no spreadsheet library is needed.
+   Returns [{ name, grid }] with every cell as text (dates stay Excel day numbers). */
+async function readXlsx(buf){
+  const dv = new DataView(buf), bytes = new Uint8Array(buf);
+  if (buf.byteLength < 22 || dv.getUint32(0, true) !== 0x04034b50) throw new Error('not an .xlsx file, or it is password-protected. In Excel use Save As > Excel Workbook (.xlsx) without a password');
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser is too old to open .xlsx. Update Chrome/Edge, or save the sheet as CSV UTF-8');
+  let end = buf.byteLength - 22;
+  while (end >= 0 && dv.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('the .xlsx file is incomplete');
+  const files = new Map();
+  for (let i = 0, p = dv.getUint32(end + 16, true); i < dv.getUint16(end + 10, true); i++) {
+    const nameLen = dv.getUint16(p + 28, true);
+    files.set(new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen)),
+      { method: dv.getUint16(p + 10, true), size: dv.getUint32(p + 20, true), at: dv.getUint32(p + 42, true) });
+    p += 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  const xml = async name => {
+    const f = files.get(name); if (!f) return null;
+    const start = f.at + 30 + dv.getUint16(f.at + 26, true) + dv.getUint16(f.at + 28, true);
+    const raw = new Blob([bytes.subarray(start, start + f.size)]);
+    const text = await (f.method === 0 ? raw.text() : new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text());
+    return new DOMParser().parseFromString(text, 'application/xml');
+  };
+  const tags = (node, tag) => node ? [...node.getElementsByTagNameNS('*', tag)] : [];
+  // rich text is split over several <t>; <rPh> holds pronunciation hints, not cell text
+  const textOf = node => tags(node, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+  const strings = tags(await xml('xl/sharedStrings.xml'), 'si').map(textOf);
+  const target = {};
+  tags(await xml('xl/_rels/workbook.xml.rels'), 'Relationship').forEach(r => {
+    const t = r.getAttribute('Target'); target[r.getAttribute('Id')] = t.startsWith('/') ? t.slice(1) : 'xl/' + t;
+  });
+  const out = [];
+  for (const sh of tags(await xml('xl/workbook.xml'), 'sheet')) {
+    const relId = [...sh.attributes].find(a => a.localName === 'id' && a.prefix)?.value;
+    const grid = [];
+    for (const row of tags(await xml(target[relId]), 'row')) {
+      const cells = [];
+      for (const c of tags(row, 'c')) {
+        const type = c.getAttribute('t'), v = tags(c, 'v')[0]?.textContent ?? '';
+        const ref = /^[A-Z]+/.exec(c.getAttribute('r') || '');
+        const col = ref ? [...ref[0]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1 : cells.length;
+        cells[col] = type === 's' ? (strings[+v] ?? '') : type === 'inlineStr' ? textOf(c) : type === 'e' ? '' :
+          !type || type === 'n' ? (v === '' ? '' : String(Number(v))) : v;
+      }
+      grid.push(Array.from(cells, v => v ?? ''));   // cells Excel left out are blank
+    }
+    out.push({ name: sh.getAttribute('name') || '', grid });
+  }
+  return out;
+}
+
+/* Column names in purchasing's "PR Listing report" -> our columns. Matched by name, so the column order does not matter.
+   Names that appear twice (Short Text, Currency Key, …) use the first one, which is the PR side. */
+const LISTING_COLS = {
+  'purchase requisition number': 'PR No.', 'purchasing document number': 'PO No.', 'document description': 'PR Title',
+  'section': 'Section', 'requisitioner': 'Creator', 'desired vendor name': 'PR_Vendor', 'vendor name': 'PO_Vendor',
+  'document status': 'Status', 'delivery completed status': 'Deliv. Status', 'requisition amount total': 'PR Amount',
+  'ordered amount total': 'PO Amount', 'currency key': 'Currency Key', 'work breakdown structure element (wbs element)': 'Budget code',
+  'posting date in the document': 'Post Date', 'common category group': 'Category', 'material hierarchy name': 'Work Class',
+  'purchaser': 'Purchaser', 'entered by': 'Entry by', 'short text': 'Item Desc', 'requirement tracking number': 'Quotation No',
+  'budget control points': 'Request Type',
+  'materiaql description': 'Item Desc', 'material description': 'Item Desc', 'item text': 'Item Desc',   // the 2025 file's names for Short Text (typo included)
+};
+// typed by hand in the report, so often blank: a blank must not erase what is already saved
+const LISTING_KEEP = ['Section', 'Plan Type', 'Request Type', 'Quotation No'];
+const headerKey = h => String(h).trim().replace(/\s+/g, ' ').toLowerCase();
+
+// A report workbook also holds summary sheets and partial copies: use the PR sheet with the most rows.
+function pickPRSheet(sheets){
+  const found = sheets.map(s => ({ name: s.name, ...gridToRecords(s.grid) })).filter(s => s.records);
   // a wrong file (e.g. the store inventory export) used to import as N empty requests
-  if (!headers.includes('PR Title') && !headers.includes('PR No.')) throw new Error('this is not a PR export: no "PR No." or "PR Title" column');
-  return rows.slice(1).filter(r => r.some(v => v.trim() !== '')).map(r => {
+  if (!found.length) throw new Error('this is not a PR file: no "Purchase Requisition Number", "PR No." or "PR Title" column');
+  return found.reduce((a, b) => b.records.length > a.records.length ? b : a);
+}
+
+function gridToRecords(grid){
+  let at = grid.slice(0, 10).findIndex(r => r.some(h => headerKey(h) === 'purchase requisition number'));
+  const listing = at >= 0;
+  if (!listing) at = grid.slice(0, 10).findIndex(r => r.some(h => ['PR No.', 'PR Title'].includes(h.trim())));
+  if (at < 0) return {};
+  const used = new Set();
+  const cols = grid[at].map((h, i, all) => {
+    // the In plan / Out of list column has no name of its own: it shares the merged "Budget control points" header
+    const name = !listing ? h.trim() : LISTING_COLS[headerKey(h)] ||
+      (!h.trim() && i && headerKey(all[i - 1]) === 'budget control points' ? 'Plan Type' : '');
+    if (!name || used.has(name)) return '';
+    used.add(name); return name;
+  });
+  const records = grid.slice(at + 1).filter(r => r.some(v => v.trim() !== '')).map(r => {
     const o = {};
-    headers.forEach((h, i) => {
+    cols.forEach((name, i) => {
+      if (!name) return;
       const v = (r[i] || '').trim();
-      if (['PR Amount','PO Amount'].includes(h)) { const n = Number(v.replace(/,/g,'')); o[h] = v === '' ? '' : (isNaN(n) ? v : n); }
-      else o[h] = v;
+      if (name === 'PR Amount' || name === 'PO Amount') {
+        const n = Number(v.replace(/,/g, ''));
+        o[name] = v === '' ? '' : isNaN(n) ? v : listing ? Math.round(n * 100) / 100 : n;
+      }
+      else if (name === 'Post Date') o[name] = excelDayToPostDate(v);
+      else o[name] = v;
     });
+    if (listing && !o['PO No.'] && !o['PO Amount']) o['PO Amount'] = '';   // the report writes 0 when there is no PO yet
     return o;
   });
+  // totals or notes under the report's table have no PR number
+  // a renamed header would otherwise drop its whole column without a word
+  const missing = listing ? [...new Set(Object.values(LISTING_COLS))].filter(c => !used.has(c)) : [];
+  return { listing, missing, records: listing ? records.filter(o => /^\d+$/.test(o['PR No.'])) : records };
+}
+
+// Excel stores a date as a day number. Write it in the order the saved data uses (see detectDateOrder).
+function excelDayToPostDate(v){
+  const n = Number(v);
+  if (!v || isNaN(n) || n < 40000) return v;
+  const d = new Date(Math.round((Math.floor(n) - 25569) * 86400000)), dd = d.getUTCDate(), mm = d.getUTCMonth() + 1;
+  return (dateMDY ? `${mm}-${dd}` : `${dd}-${mm}`) + '-' + d.getUTCFullYear();
 }
 
 function chunkBatch(arr, size){ const out = []; for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i+size)); return out; }
 
 window.confirmImport = async () => {
-  if (prBlocked('admin', 'importing CSV')) return;
+  if (prBlocked('admin', 'importing PRs')) return;
   if (!csvParsed || !csvParsed.length) return;
   const mode = document.querySelector('input[name=importMode]:checked').value;
   const n = csvParsed.length;
@@ -2531,7 +2641,7 @@ window.confirmImport = async () => {
     // the CSV carries no items, attachments, justification or approval: replacing drops them
     const inApp = prRecords.filter(r => r['Approval'] || (Array.isArray(r['Items']) && r['Items'].length) || (Array.isArray(r['Attachments']) && r['Attachments'].length)).length;
     if (inApp && !await confirmDialog({ title: `Replace will lose ${inApp} request${inApp > 1 ? 's' : ''} created in this app`,
-      message: 'Their item lines, attached files, justification and approval status are not part of a CSV and cannot be re-imported.\n\nA full backup file is downloaded to this device first.', okText: 'Replace anyway', tone: 'danger' })) return;
+      message: 'Their item lines, attached files, justification and approval status are not part of the file and cannot be re-imported.\n\nA full backup file is downloaded to this device first.', okText: 'Replace anyway', tone: 'danger' })) return;
     if (prRecords.length) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(prRecords)], { type: 'application/json' }));
@@ -2539,7 +2649,7 @@ window.confirmImport = async () => {
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
   }
-  const txId = tx.begin(mode === 'replace' ? 'del' : 'edit', 'Importing CSV', `Reading ${n.toLocaleString()} rows…`);
+  const txId = tx.begin(mode === 'replace' ? 'del' : 'edit', 'Importing PRs', `Reading ${n.toLocaleString()} rows…`);
   setSync('syncing');
   try {
     tx.step(txId, mode === 'replace' ? 'Clearing existing requests…' : 'Merging rows…');
@@ -2552,6 +2662,10 @@ window.confirmImport = async () => {
         if (error) throw error;
       }
     } else {
+      if (importIsListing) {
+        const saved = new Map(prRecords.filter(hasPRNo).map(r => [String(r['PR No.']).trim(), r]));
+        rows.forEach(r => LISTING_KEEP.forEach(c => { if (r[c] === '') r[c] = saved.get(r['PR No.'])?.[c] ?? ''; }));
+      }
       // merge: upsert by PR No. (last row wins inside one CSV); rows without a PR No. are always inserted
       const byNo = new Map(); const noKey = [];
       // A request that is still waiting for its PR No. has no key to merge on. Re-importing an export used to add it
