@@ -5,10 +5,10 @@
 -- member = a signed-in, email-confirmed, NON-anonymous user whose email or domain is in app_allowlist
 --          (seeded with '@gmail.com': any Gmail account can sign in and READ).
 -- Each member has one role, kept in app_roles (no row = viewer):
---   viewer : read everything. Change nothing.
---   staff  : viewer + withdraw/receive, add and edit items (prices, photos), create and edit PRs.
+--   viewer : read the store. Change nothing, and no PRs: this is an account no admin has approved yet.
+--   staff  : viewer + read PRs, withdraw/receive, add and edit items (prices, photos), create and edit PRs.
 --   admin  : staff + delete items, import CSV, clear data/logs, delete and import PRs, manage roles.
--- PR approvers/clerks (approval_roles) may also update PRs whatever their role, for the approval flow.
+-- PR approvers/clerks (approval_roles) may also read and update PRs whatever their role, for the approval flow.
 -- guest  = the "Guest" button on login.html (no Supabase session, role anon). READ-ONLY while guest mode
 --          is on (store_meta 'guestMode' = 1).
 -- anyone else (an anonymous sign-in, a Google account outside app_allowlist) = nothing.
@@ -94,6 +94,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM public.approval_roles ar WHERE lower(ar.email) = public.member_email());
 $$;
 
+-- who may see purchase requests: an approved account (staff, admin) or a PR approver/clerk
+CREATE OR REPLACE FUNCTION public.can_read_pr() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT public.is_staff() OR public.has_approval_role();
+$$;
+
 CREATE OR REPLACE FUNCTION public.guest_mode() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT coalesce((SELECT current = 1 FROM public.store_meta WHERE key = 'guestMode'), false);
@@ -159,25 +165,25 @@ CREATE POLICY svs_read  ON stock_value_snapshots FOR SELECT TO anon, authenticat
 CREATE POLICY svs_write ON stock_value_snapshots FOR ALL TO authenticated
   USING ((SELECT public.is_staff())) WITH CHECK ((SELECT public.is_staff()));
 
--- Purchase requests: members read; staff create and edit; approvers/clerks update; only admin deletes or imports
-CREATE POLICY pr_records_read   ON pr_records FOR SELECT TO authenticated USING ((SELECT public.is_member()));
+-- Purchase requests: approved accounts read (can_read_pr); staff create and edit; approvers/clerks update; only admin deletes or imports
+CREATE POLICY pr_records_read   ON pr_records FOR SELECT TO authenticated USING ((SELECT public.can_read_pr()));
 CREATE POLICY pr_records_insert ON pr_records FOR INSERT TO authenticated WITH CHECK ((SELECT public.is_staff()));
 CREATE POLICY pr_records_update ON pr_records FOR UPDATE TO authenticated
   USING ((SELECT public.is_staff()) OR (SELECT public.has_approval_role()))
   WITH CHECK ((SELECT public.is_staff()) OR (SELECT public.has_approval_role()));
 CREATE POLICY pr_records_delete ON pr_records FOR DELETE TO authenticated USING ((SELECT public.is_admin()));
-CREATE POLICY pr_import_logs_read  ON pr_import_logs FOR SELECT TO authenticated USING ((SELECT public.is_member()));
+CREATE POLICY pr_import_logs_read  ON pr_import_logs FOR SELECT TO authenticated USING ((SELECT public.can_read_pr()));
 CREATE POLICY pr_import_logs_write ON pr_import_logs FOR ALL TO authenticated
   USING ((SELECT public.is_admin())) WITH CHECK ((SELECT public.is_admin()));
 CREATE POLICY approval_roles_read  ON approval_roles  FOR SELECT TO authenticated USING ((SELECT public.is_member()));
-CREATE POLICY pr_approval_log_read ON pr_approval_log FOR SELECT TO authenticated USING ((SELECT public.is_member()));
+CREATE POLICY pr_approval_log_read ON pr_approval_log FOR SELECT TO authenticated USING ((SELECT public.can_read_pr()));
 
 -- PR quotation files
 DROP POLICY IF EXISTS "pr-docs read"   ON storage.objects;
 DROP POLICY IF EXISTS "pr-docs upload" ON storage.objects;
 DROP POLICY IF EXISTS "pr-docs delete" ON storage.objects;
 CREATE POLICY "pr-docs read"   ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'pr-docs' AND (SELECT public.is_member()));
+  USING (bucket_id = 'pr-docs' AND (SELECT public.can_read_pr()));
 CREATE POLICY "pr-docs upload" ON storage.objects FOR INSERT TO authenticated
   WITH CHECK (bucket_id = 'pr-docs' AND (SELECT public.is_staff()));
 CREATE POLICY "pr-docs delete" ON storage.objects FOR DELETE TO authenticated
@@ -313,7 +319,7 @@ REVOKE EXECUTE ON FUNCTION adjust_stock_v2(text, double precision, text, text, t
 GRANT  EXECUTE ON FUNCTION adjust_stock_v2(text, double precision, text, text, text, text, text) TO authenticated;
 GRANT  EXECUTE ON FUNCTION public.is_allowlisted(text), public.member_email(), public.is_member(), public.app_role(),
                            public.is_staff(), public.is_admin(), public.has_approval_role(),
-                           public.guest_mode(), public.is_guest() TO anon, authenticated;
+                           public.can_read_pr(), public.guest_mode(), public.is_guest() TO anon, authenticated;
 
 -- 8. Roles in the app. app_roles has no policies, so these three functions are the only way in.
 -- my_role: what the page uses to decide which buttons work ('viewer' | 'staff' | 'admin', NULL for non-members)

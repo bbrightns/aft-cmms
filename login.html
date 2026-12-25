@@ -235,6 +235,7 @@ async function signInWithGoogle() {
 
 function loginAsGuest() {
   localStorage.setItem('isGuest', 'true');
+  try { sessionStorage.setItem('storeGuestWelcome', '1'); } catch (e) { /* only costs the welcome message */ }
   localStorage.removeItem('storeUserName'); // Clear previous guest name if any
   window.location.replace(redirectUrl);
 }
