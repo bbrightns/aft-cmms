@@ -977,6 +977,21 @@ function toRow(rec){
   return row;
 }
 
+/* Section and currency are typed by hand in purchasing's report, so one section arrives under several spellings.
+   Cleaned when PRs are loaded and when a file is imported, so rows saved before this rule are grouped right too. */
+const PR_SECTIONS = ['Electrical','Mechanical','Power','RawMat','Melting','Drawing','ORC','Cutting','Delivery','Mirror','RFG','QA','Admin','MECH','EHO','Safety'];
+const SECTION_BY_KEY = { 'raw material': 'RawMat', ...Object.fromEntries(PR_SECTIONS.map(s => [s.toLowerCase(), s])) };
+// the title starts with the section's short code, e.g. "MT-REPAIR BURNER"
+const SECTION_BY_TITLE = { UT: 'Power', RM: 'RawMat', MT: 'Melting', DW: 'Drawing', CT: 'Cutting', DEL: 'Delivery', MR: 'Mirror', MIR: 'Mirror', RFG: 'RFG', MECH: 'MECH', ADMIN: 'Admin', SAFETY: 'Safety' };
+function cleanPR(r){
+  const sec = String(r['Section'] ?? '').trim().replace(/\s+/g, ' ');
+  // not a section name (a typo, or a material number): go by the title; if that does not tell, keep what was typed
+  if (sec) r['Section'] = SECTION_BY_KEY[sec.toLowerCase()] || SECTION_BY_TITLE[String(r['PR Title'] || '').split('-')[0].trim().toUpperCase()] || sec;
+  const ccy = String(r['Currency Key'] ?? '').trim();
+  if (ccy && !/^[a-z]{3}$/i.test(ccy)) r['Currency Key'] = 'THB';   // e.g. "w": not a currency code, treated like a blank one
+  return r;
+}
+
 let prRecords = [];
 let filteredRecords = [];
 let currentItems = [];
@@ -1275,7 +1290,7 @@ async function loadFromSupabase(){
       all.push(...data);
       if (data.length < 1000) break;
     }
-    prRecords = all.map(({ id, ...rest }) => ({ _id: id, ...rest }));
+    prRecords = all.map(({ id, ...rest }) => cleanPR({ _id: id, ...rest }));
     detectDateOrder(); refreshCurrencyOptions();
     saveCache(); setSync('live'); return true;
   } catch(e){ console.error('Load PR failed', e); setSync('error'); toast('Could not load PRs — showing cached data', 'error'); return false; }
@@ -1297,7 +1312,7 @@ function startRealtime(){
 /* ===== STATUS ===== */
 function statusKey(s){
   s = String(s || '').toLowerCase();
-  if (s.includes('unapproved') || s.includes('reject')) return 'unapproved';
+  if (s.includes('unapproved') || s.includes('reject') || s.includes('turndown')) return 'unapproved';
   if (s.includes('order')) return 'ordered';
   if (s.includes('approving')) return 'approving';
   if (s.includes('approved')) return 'approved';
@@ -2482,7 +2497,7 @@ window.onCSVPicked = async (ev) => {
   try {
     const sheets = /\.csv$/i.test(f.name) ? [{ name: '', grid: parseCSVGrid(await f.text()) }] : await readXlsx(await f.arrayBuffer());
     const res = pickPRSheet(sheets);
-    csvParsed = res.records; importIsListing = res.listing;
+    csvParsed = res.records.map(cleanPR); importIsListing = res.listing;
     const known = new Set(prRecords.filter(hasPRNo).map(r => String(r['PR No.']).trim()));
     const fresh = csvParsed.filter(r => !known.has(r['PR No.'])).length;
     $('previewCount').textContent = csvParsed.length.toLocaleString();
