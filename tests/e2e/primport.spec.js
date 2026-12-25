@@ -92,3 +92,26 @@ test('PR import: our CSV export still works, wrong files are refused', async ({ 
   await expect(page.locator('#txOverlay')).toContainText('Import complete');
   expect(writes[0].rows[0]).toMatchObject({ 'PR No.': '3003', 'PR Title': 'A, "B"', 'PR Amount': 1000, 'Post Date': '10-9-2026' });
 });
+
+test('PR import: the 2025 report names some columns differently; missing ones are listed', async ({ page, context }) => {
+  const writes = await openImport(page, context);
+  const head = HEAD.map((x, i) => (i === 7 ? 'Materiaql Description' : i === 27 ? 'Item Text' : i === 32 ? 'Month' : x));
+  await pick(page, '2025.xlsx', xlsx([['PR Listing 2025', [head, WAITING]]]));
+  await expect(page.locator('#importPreview')).toContainText('Columns not in this file: Request Type');
+  await page.click('#importConfirmBtn');
+  await expect(page.locator('#txOverlay')).toContainText('Import complete');
+  expect(writes[0].rows[0]).toMatchObject({ 'PR No.': '3002', 'Item Desc': 'FAN' });
+  expect(writes[0].rows[0]).not.toHaveProperty('Request Type');   // not in the file: the saved value is left alone
+});
+
+test('PR dashboard: "All time" shows every month when the data spans more than 3 years', async ({ page, context }) => {
+  await h.mockBackend(context, { role: 'admin', prs: [
+    { id: 'd1', 'PR No.': '1', 'Post Date': '12-20-2023', 'PR Amount': 100, Status: 'Ordered', Section: 'RFG' },
+    { id: 'd2', 'PR No.': '2', 'Post Date': '12-21-2026', 'PR Amount': 50, Status: 'Ordered', Section: 'RFG' },
+  ] });
+  await page.goto('/pr.html');
+  await expect(page.locator('#quickFilterChips')).toContainText('All2', { timeout: 15000 });
+  await page.evaluate(() => { switchTab('dash'); setDash('period', 'all'); });
+  await expect(page.locator('.trend-col')).toHaveCount(37);
+  expect(await page.locator('.trend-col').evaluateAll((c) => c.reduce((n, x) => n + Number(x.dataset.sum), 0))).toBe(150);
+});

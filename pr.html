@@ -1634,7 +1634,7 @@ function renderTrend(rows){
   let start = isFinite(from) ? ym(from) : Math.min(...ms.map(ym));
   let end = isFinite(to) ? ym(to - 1) : Math.max(...ms.map(ym));
   if (dash.period === 'ytd' || dash.period === '12m' || dash.period === '3m') end = Math.max(nowYM, ...ms.map(ym));
-  if (end - start > 35) start = end - 35;      // cap at 36 columns
+  if (end - start > 59) start = end - 59;      // cap at 60 columns (5 years of reports)
   const buckets = new Map();
   for (let k = start; k <= end; k++) buckets.set(k, { sum: 0, count: 0 });
   rows.forEach(r => { const t = parseDateToMs(r['Post Date']); if (!t) return; const b = buckets.get(ym(t)); if (b) { b.sum += amountOf(r); b.count++; } });
@@ -2486,7 +2486,7 @@ window.onCSVPicked = async (ev) => {
     const known = new Set(prRecords.filter(hasPRNo).map(r => String(r['PR No.']).trim()));
     const fresh = csvParsed.filter(r => !known.has(r['PR No.'])).length;
     $('previewCount').textContent = csvParsed.length.toLocaleString();
-    $('previewInfo').textContent = `${res.name ? ` in sheet "${res.name}"` : ''} (${fresh.toLocaleString()} new, ${(csvParsed.length - fresh).toLocaleString()} already here)`;
+    $('previewInfo').textContent = `${res.name ? ` in sheet "${res.name}"` : ''} (${fresh.toLocaleString()} new, ${(csvParsed.length - fresh).toLocaleString()} already here)${res.missing.length ? `. Columns not in this file: ${res.missing.join(', ')}` : ''}`;
     $('csvFileName').textContent = f.name;
     $('importPreview').classList.remove('hidden');
   } catch(err){ $('csvFileName').textContent = f.name; toast('Could not read the file: ' + err.message, 'error'); }
@@ -2567,6 +2567,7 @@ const LISTING_COLS = {
   'posting date in the document': 'Post Date', 'common category group': 'Category', 'material hierarchy name': 'Work Class',
   'purchaser': 'Purchaser', 'entered by': 'Entry by', 'short text': 'Item Desc', 'requirement tracking number': 'Quotation No',
   'budget control points': 'Request Type',
+  'materiaql description': 'Item Desc', 'material description': 'Item Desc', 'item text': 'Item Desc',   // the 2025 file's names for Short Text (typo included)
 };
 // typed by hand in the report, so often blank: a blank must not erase what is already saved
 const LISTING_KEEP = ['Section', 'Plan Type', 'Request Type', 'Quotation No'];
@@ -2609,7 +2610,9 @@ function gridToRecords(grid){
     return o;
   });
   // totals or notes under the report's table have no PR number
-  return { listing, records: listing ? records.filter(o => /^\d+$/.test(o['PR No.'])) : records };
+  // a renamed header would otherwise drop its whole column without a word
+  const missing = listing ? [...new Set(Object.values(LISTING_COLS))].filter(c => !used.has(c)) : [];
+  return { listing, missing, records: listing ? records.filter(o => /^\d+$/.test(o['PR No.'])) : records };
 }
 
 // Excel stores a date as a day number. Write it in the order the saved data uses (see detectDateOrder).
