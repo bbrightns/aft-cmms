@@ -81,6 +81,9 @@ html { scroll-behavior: smooth; }
 /* Action cards */
 .home-main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
 .home-action-card.is-locked { opacity: 0.55; filter: grayscale(1); box-shadow: none; }
+/* Not allowed for this account: grey but still clickable, the click explains why (roleBlocked) */
+.btn.is-locked, .btn-icon.is-locked, .inv-card-btn.is-locked { background: #e5e7eb !important; border-color: #cbd0d8 !important; color: #5b6472 !important; box-shadow: none; }
+.home-sec-btn.is-locked { filter: grayscale(1); background: #eceef1; box-shadow: none; }
 .home-readonly-note { margin: -4px 0 16px; padding: 10px 14px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--border); font-size: 14px; line-height: 1.5; color: var(--text); text-align: center; }
 .home-action-card { background: var(--surface); border-radius: 16px; border: 1.5px solid var(--border); box-shadow: var(--shadow); padding: 20px 16px; max-height: 160px; display: flex; flex-direction: column; align-items: center; text-align: center; cursor: pointer; transition: all 0.2s ease; width: 100%; font-family: var(--sans); }
 .home-action-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border2); }
@@ -2739,7 +2742,7 @@ body.inv-scroll-compact #pageInventory .controls-bar { z-index: 190 !important; 
     </button>
 
     <!--purchase request-->
-    <button class="home-sec-btn" onclick="window.location.href='pr.html'">
+    <button class="home-sec-btn" id="homePrBtn" onclick="goPR()">
       <div class="home-sec-icon" style="background:#fff7ed;color:#ea580c"><i data-lucide="shopping-cart" style="width:20px;height:20px"></i></div>
       <div class="home-sec-info">
         <div class="home-sec-title">Purchase Request (PR)</div>
@@ -5764,7 +5767,7 @@ uz.addEventListener('dragleave', ()=>{ uz.style.borderColor=''; });
 uz.addEventListener('drop', e=>{ e.preventDefault(); uz.style.borderColor=''; const f=e.dataTransfer.files[0]; if(!f) return; if(!canPerform('uploadCSV')){ toast('บัญชีนี้ไม่มีสิทธิ์นำเข้า CSV','error'); return; } if(/\.csv$/i.test(f.name)) handleCSVUpload({target:{files:[f],value:''}}); else toast('รองรับเฉพาะไฟล์ .csv','error'); });
 
 // ===== TOAST =====
-window.toast = (msg, type='success') => {
+window.toast = (msg, type='success', ms = type === 'error' ? 7000 : 4000) => {
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.setAttribute('role', type==='error' ? 'alert' : 'status');
@@ -5778,7 +5781,7 @@ window.toast = (msg, type='success') => {
   el.appendChild(label);
   el.appendChild(document.createTextNode(' ' + msg));
   document.getElementById('toastContainer').appendChild(el);
-  setTimeout(() => el.remove(), type==='error' ? 7000 : 4000);
+  setTimeout(() => el.remove(), ms);
 };
 
 // ===== CONFIRM DIALOG (replaces native confirm(); resolves true/false) =====
@@ -6048,8 +6051,8 @@ async function boot() {
         document.getElementById('userDisplayNameText').textContent = displayName || 'Guest User (Guest)';
         
         if (!displayName) {
-          setTimeout(() => openProfileModal(true), 200);
-        }
+          setTimeout(() => openProfileModal(true), 200);   // saveProfileName shows the welcome afterwards
+        } else showGuestWelcome();
       } else {
         // Redirect to login.html if there is no session
         window.location.replace("login.html");
@@ -6144,11 +6147,30 @@ window.canPerform = (action) => {
   if (isGuestSession()) return action === 'view';
   return (ROLE_ACTIONS[currentRole] || ROLE_ACTIONS.viewer).includes(action);
 };
+// grey class for a button this account cannot use
+const lockedCls = (action) => canPerform(action) ? '' : ' is-locked';
+// One guest warning at a time: pressing grey buttons repeatedly must not stack toasts.
+function guestToast(what) {
+  document.querySelectorAll('#toastContainer .toast.error').forEach(t => { if (t.textContent.includes('Guest ดูข้อมูลได้อย่างเดียว')) t.remove(); });
+  window.toast(`Guest ดูข้อมูลได้อย่างเดียว ถ้าต้องการ${what} ให้เข้าสู่ระบบด้วย Google แล้วให้ Admin อนุมัติก่อน`, 'error');
+}
+// Once per guest login (login.html sets the flag), after the name prompt is out of the way.
+function showGuestWelcome() {
+  try {
+    if (sessionStorage.getItem('storeGuestWelcome') !== '1') return;
+    sessionStorage.removeItem('storeGuestWelcome');
+  } catch (e) { return; }
+  window.toast('เข้าใช้งานแบบ Guest: ดูข้อมูลได้อย่างเดียว เบิก/รับของและเข้าหน้า PR ไม่ได้ ถ้าต้องการใช้งาน ให้เข้าสู่ระบบด้วย Google แล้วให้ Admin อนุมัติก่อน', 'warn', 10000);
+}
+window.goPR = () => {
+  if (isGuestSession()) { guestToast('เข้าหน้า PR'); return; }   // pr.html refuses a guest too
+  window.location.href = 'pr.html';
+};
 // Stop at the button, before a form is filled in, with a message that says why.
 window.roleBlocked = (action) => {
   if (canPerform(action)) return false;
   if (isGuestSession()) {
-    window.toast('Guest ดูข้อมูลได้อย่างเดียว กรุณาเข้าสู่ระบบเพื่อเบิก/รับ/แก้ไข', 'error');
+    guestToast(ACTION_TEXT[action] || 'ทำรายการนี้');
   } else {
     window.toast(`บัญชีนี้เป็น ${ROLE_LABEL[currentRole] || 'Viewer'} จึง${ACTION_TEXT[action] || 'ทำรายการนี้'}ไม่ได้ ติดต่อ Admin เพื่อขอสิทธิ์`, 'error');
   }
@@ -6178,11 +6200,14 @@ function applyRoleUI() {
     c.classList.toggle('is-locked', !canAdjust);
     c.setAttribute('aria-disabled', String(!canAdjust));   // still clickable: the tap explains why
   });
+  const prBtn = document.getElementById('homePrBtn');
+  prBtn.classList.toggle('is-locked', isGuestSession());
+  prBtn.setAttribute('aria-disabled', String(isGuestSession()));
   const note = document.getElementById('homeReadOnlyNote');
   if (note) {
     note.hidden = canAdjust;
     note.textContent = isGuestSession()
-      ? 'โหมด Guest ดูข้อมูลได้อย่างเดียว เข้าสู่ระบบเพื่อเบิก/รับของ'
+      ? 'โหมด Guest ดูข้อมูลได้อย่างเดียว ถ้าต้องการเบิก/รับของหรือเข้าหน้า PR ให้เข้าสู่ระบบด้วย Google แล้วให้ Admin อนุมัติก่อน'
       : `บัญชีนี้เป็น ${label} ดูข้อมูลได้อย่างเดียว ติดต่อ Admin เพื่อขอสิทธิ์เบิก/รับ`;
   }
   const scanSub = document.querySelector('.home-scan-btn .home-scan-text span');
@@ -7768,7 +7793,7 @@ function renderTable() {
       <td data-col="minmax" style="font-family:var(--mono)">${escapeHtml(mm)}</td>
       <td data-col="value">${!onhandQty(r) ? '—' : isMissingCost(r) ? '<span class="pos-empty needs" title="มีของแต่ยังไม่มีราคา">ไม่มีราคา</span>' : fmtBaht(itemValue(r)) + costMarks(r)}</td>
       <td data-col="actions"><div class="row-actions">
-        ${canPerform('adjust') ? `<button class="btn-icon btn-icon-label" onclick="event.stopPropagation();openAdjust('${r._id}')" title="เบิก / รับของ / ย้ายตำแหน่ง" aria-label="เบิก หรือ รับของ ${escapeHtml(r['Part ID']||'')}"><i data-lucide="arrow-left-right"></i><span>เบิก/รับ</span></button>` : ''}
+        <button class="btn-icon btn-icon-label${lockedCls('adjust')}" onclick="event.stopPropagation();openAdjust('${r._id}')" title="เบิก / รับของ / ย้ายตำแหน่ง" aria-label="เบิก หรือ รับของ ${escapeHtml(r['Part ID']||'')}"><i data-lucide="arrow-left-right"></i><span>เบิก/รับ</span></button>
         ${reorder ? `<button class="btn-icon quote-btn" onclick="event.stopPropagation();openQuote('${r._id}')" title="ขอราคา" aria-label="ขอราคา ${escapeHtml(r['Part ID']||'')}"><i data-lucide="mail"></i></button>` : ''}
         ${canPerform('delete') ? `<button class="btn-icon del" onclick="event.stopPropagation();openDelete('${r._id}')" title="ลบรายการ" aria-label="ลบรายการ ${escapeHtml(r['Part ID']||'')}"><i data-lucide="trash-2"></i></button>` : ''}
       </div></td>
@@ -7821,8 +7846,8 @@ function renderCards() {
       <div class="inv-card-actions">
         ${emptyStock && reorder
           ? `<button class="inv-card-btn quote-primary" onclick="event.stopPropagation();openQuote('${r._id}')"><i data-lucide="mail" style="width:14px;height:14px"></i> ขอราคา</button>`
-          : canPerform('adjust') ? `<button class="inv-card-btn withdraw" onclick="event.stopPropagation();openAdjust('${r._id}', 'out')"><i data-lucide="log-out" style="width:14px;height:14px"></i> เบิกของ</button>` : ''}
-        ${canPerform('adjust') ? `<button class="inv-card-btn deposit" onclick="event.stopPropagation();openAdjust('${r._id}', 'in')"><i data-lucide="log-in" style="width:14px;height:14px"></i> รับของ</button>` : ''}
+          : `<button class="inv-card-btn withdraw${lockedCls('adjust')}" onclick="event.stopPropagation();openAdjust('${r._id}', 'out')"><i data-lucide="log-out" style="width:14px;height:14px"></i> เบิกของ</button>`}
+        <button class="inv-card-btn deposit${lockedCls('adjust')}" onclick="event.stopPropagation();openAdjust('${r._id}', 'in')"><i data-lucide="log-in" style="width:14px;height:14px"></i> รับของ</button>
         ${!emptyStock && reorder ? `<button class="inv-card-btn quote" onclick="event.stopPropagation();openQuote('${r._id}')"><i data-lucide="mail" style="width:14px;height:14px"></i> ขอราคา</button>` : ''}
       </div>
     </div>`;
@@ -8238,9 +8263,9 @@ window.openDetail = (id) => {
       <div class="detail-item"><div class="detail-label">Updated By</div><div class="detail-val">${escapeHtml(r._updatedBy || r._device || '—')}</div></div>
     </div>`;
   document.getElementById('detailQuoteBtn').onclick=()=>{closeModal('detailModal');openQuote(id);};
-  document.getElementById('detailAdjustBtn').onclick=()=>{closeModal('detailModal');openAdjust(id);};
+  document.getElementById('detailAdjustBtn').onclick=()=>{if(roleBlocked('adjust'))return;closeModal('detailModal');openAdjust(id);};
   document.getElementById('detailEditBtn').onclick=()=>{closeModal('detailModal');openEdit(id);};
-  document.getElementById('detailAdjustBtn').style.display = canPerform('adjust') ? '' : 'none';
+  document.getElementById('detailAdjustBtn').classList.toggle('is-locked', !canPerform('adjust'));
   document.getElementById('detailEditBtn').style.display = canPerform('addEdit') ? '' : 'none';
   document.getElementById('detailModal').style.display='flex';
   refreshIcons();
@@ -8651,6 +8676,7 @@ async function saveProfileName() {
     
     closeModal('profileModal');
     toast('บันทึกชื่อเรียบร้อยแล้ว (Guest)', 'success');
+    showGuestWelcome();
     if (window.lucide) lucide.createIcons();
     return;
   }

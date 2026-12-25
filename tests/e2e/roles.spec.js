@@ -131,14 +131,23 @@ for (const c of VIEW_CASES) {
 
     await page.evaluate(() => goInventory());
     await expect(page.locator('#headerAddBtn')).toBeVisible({ visible: c.adjustBtns });   // staff and admin may add
+    // the withdraw/receive buttons are always there; grey for an account that may not use them
     const adjustBtns = page.locator('#pageInventory [onclick*="openAdjust("]');
-    if (c.adjustBtns) expect(await adjustBtns.count()).toBeGreaterThan(0); else await expect(adjustBtns).toHaveCount(0);
+    expect(await adjustBtns.count()).toBeGreaterThan(0);
+    await expect(page.locator('#pageInventory [onclick*="openAdjust("].is-locked')).toHaveCount(c.adjustBtns ? 0 : await adjustBtns.count());
     if (info.project.name === 'desktop') {   // the delete button lives in the desktop table
       const delBtns = page.locator('#pageInventory .btn-icon.del');
       if (c.delBtns) expect(await delBtns.count()).toBeGreaterThan(0); else await expect(delBtns).toHaveCount(0);
     }
     await page.evaluate(() => openDetail('a1'));
-    await expect(page.locator('#detailAdjustBtn')).toBeVisible({ visible: c.adjustBtns });
+    await expect(page.locator('#detailAdjustBtn')).toBeVisible();
+    if (c.adjustBtns) await expect(page.locator('#detailAdjustBtn')).not.toHaveClass(/is-locked/);
+    else {
+      await h.clearToasts(page);
+      await page.click('#detailAdjustBtn');
+      await expect(page.locator('#toastContainer .toast')).toContainText('Admin');   // the grey button says why
+      await expect(page.locator('#detailModal')).toBeVisible();                       // and the part stays open
+    }
     await expect(page.locator('#detailEditBtn')).toBeVisible({ visible: c.adjustBtns });
     await page.evaluate(() => closeModal('detailModal'));
 
@@ -155,3 +164,36 @@ for (const c of VIEW_CASES) {
     expect(errors).toEqual([]);
   });
 }
+
+test('guest login: told once what a guest cannot do; grey buttons and PR explain instead of opening', async ({ page, context }) => {
+  const errors = h.watchErrors(page);
+  await h.mockBackend(context, { who: 'none' });
+  // mockBackend clears storage on every page load; keep what login.html stored across the redirect to the store
+  await context.addInitScript(() => { if (location.pathname.endsWith('store.html')) localStorage.setItem('isGuest', 'true'); localStorage.removeItem('storeUserName'); });
+  await page.goto('/login.html');
+  await page.click('#btnGuest');
+  await page.waitForURL('**/store.html');
+  await expect(page.locator('#profileModal')).toBeVisible();
+  await expect(page.locator('#toastContainer .toast.warn')).toHaveCount(0);   // not on top of the name prompt
+  await page.fill('#profileDisplayName', 'Som');
+  await page.evaluate(() => saveProfileName());
+  await expect(page.locator('#toastContainer .toast.warn')).toContainText('เบิก/รับของและเข้าหน้า PR ไม่ได้');
+  expect(await page.evaluate(() => sessionStorage.getItem('storeGuestWelcome'))).toBeNull();
+
+  await h.waitForStockLoaded(page);
+  await h.clearToasts(page);
+  await expect(page.locator('#homePrBtn')).toHaveClass(/is-locked/);
+  await page.click('#homePrBtn', { force: true });   // aria-disabled, but a person can still press it
+  await page.click('#homePrBtn', { force: true });   // aria-disabled, but a person can still press it
+  await expect(page.locator('#toastContainer .toast')).toHaveCount(1);   // repeated presses do not stack
+  await expect(page.locator('#toastContainer')).toContainText(/เข้าหน้า PR ให้เข้าสู่ระบบด้วย Google แล้วให้ Admin อนุมัติก่อน/);
+  expect(page.url()).toContain('store.html');
+
+  await page.evaluate(() => goInventory());
+  await page.locator('#pageInventory [onclick*="openAdjust("]:visible').first().click();
+  await expect(page.locator('#toastContainer .toast')).toHaveCount(1);
+  await expect(page.locator('#toastContainer')).toContainText('เบิก/รับของ');
+  await expect(page.locator('#adjustModal')).toBeHidden();
+  expect(await h.noHorizontalScroll(page)).toBe(true);
+  expect(errors).toEqual([]);
+});
